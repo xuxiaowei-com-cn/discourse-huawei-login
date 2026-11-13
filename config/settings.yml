@@ -1,0 +1,29 @@
+huawei:
+  huawei_login_enabled:
+    default: false
+    client: true
+    type: bool
+    area: "login"
+
+  huawei_login_client_id:
+    default: ""
+    type: string
+    area: "login"
+
+  huawei_login_client_secret:
+    default: ""
+    type: string
+    secret: true
+    area: "login"
+
+  # 最小权限：openid 登录，profile 昵称头像；需要邮箱时加 email
+  huawei_login_scope:
+    default: "openid profile"
+    type: string
+    area: "login"
+
+  huawei_login_button_title:
+    default: "华为登录"
+    client: true
+    type: string
+    area: "login"

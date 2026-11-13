@@ -1,0 +1,12 @@
+en:
+  huawei_login:
+    name: "HUAWEI"
+  plugins:
+    discourse_huawei_login:
+      name: "Huawei Login"
+  site_settings:
+    huawei_login_enabled: "Enable HUAWEI ID login"
+    huawei_login_client_id: "App ID of the Huawei app"
+    huawei_login_client_secret: "App Secret of the Huawei app"
+    huawei_login_scope: "OAuth scopes, space separated; defaults to the minimal openid profile"
+    huawei_login_button_title: "Text shown on the HUAWEI login button"

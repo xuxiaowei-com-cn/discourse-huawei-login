@@ -1,0 +1,13 @@
+zh_CN:
+  js:
+    login:
+      huawei:
+        name: "华为"
+        title: "使用华为账号登录"
+        sr_title: "使用华为账号登录"
+        message: "使用华为账号进行身份验证"
+  admin_js:
+    admin:
+      site_settings:
+        categories:
+          huawei: "华为登录"

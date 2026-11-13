@@ -1,0 +1,12 @@
+zh_CN:
+  huawei_login:
+    name: "华为"
+  plugins:
+    discourse_huawei_login:
+      name: "华为登录"
+  site_settings:
+    huawei_login_enabled: "启用华为登录"
+    huawei_login_client_id: "华为应用的 App ID"
+    huawei_login_client_secret: "华为应用的 App Secret"
+    huawei_login_scope: "授权 scope，空格分隔多个，默认 openid profile（最小权限）"
+    huawei_login_button_title: "华为登录按钮显示的文字"

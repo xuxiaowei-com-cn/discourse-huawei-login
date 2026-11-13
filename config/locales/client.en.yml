@@ -1,0 +1,13 @@
+en:
+  js:
+    login:
+      huawei:
+        name: "HUAWEI"
+        title: "Log in with HUAWEI ID"
+        sr_title: "Log in with HUAWEI ID"
+        message: "Authenticate with HUAWEI ID"
+  admin_js:
+    admin:
+      site_settings:
+        categories:
+          huawei: "Huawei Login"
