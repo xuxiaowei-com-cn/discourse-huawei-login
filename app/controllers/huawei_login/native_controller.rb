@@ -23,7 +23,7 @@ module HuaweiLogin
     def status
       render json: {
         plugin: "discourse-huawei-login",
-        version: "0.5.1",
+        version: "0.5.2",
         enabled: SiteSetting.huawei_login_enabled? &&
           (HuaweiLogin::Credentials.any? || native_enabled?),
         native: native_enabled?,
@@ -71,7 +71,17 @@ module HuaweiLogin
       unless user.active? && (!user.respond_to?(:approved?) || user.approved?)
         return render_error("huawei_login.pending_approval", 403)
       end
-      if user.respond_to?(:second_factor_enabled?) && user.second_factor_enabled?
+      # Discourse 的 2FA 判断在 SecondFactorManager：User 没有 second_factor_enabled?，
+      # 旧写法会被 respond_to? 跳过，等于不校验 2FA。
+      second_factor_enabled =
+        if user.respond_to?(:has_any_second_factor_methods_enabled?)
+          user.has_any_second_factor_methods_enabled?
+        elsif user.respond_to?(:second_factor_enabled?)
+          user.second_factor_enabled?
+        else
+          false
+        end
+      if second_factor_enabled
         return render_error("huawei_login.second_factor_required", 403)
       end
 

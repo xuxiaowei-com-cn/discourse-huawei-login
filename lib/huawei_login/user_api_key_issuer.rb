@@ -42,15 +42,15 @@ module HuaweiLogin
       @scopes ||= @params[:scopes].to_s.split(",").map(&:strip).reject(&:empty?).uniq
     end
 
+    # Discourse 的 allow_user_api_key_scopes 是 | 分隔的列表设置，直接用官方
+    # UserApiKey.allowed_scopes（Set）判断，避免自己按逗号拆分导致全部 scope 被拒。
     def allowed_scopes
-      allowed = SiteSetting.allow_user_api_key_scopes
-      allowed = allowed.split(",") if allowed.is_a?(String)
-      Array(allowed).map(&:to_s)
+      UserApiKey.allowed_scopes
     end
 
     def validate_scopes!
       raise Error.new(:scopes_missing) if scopes.empty?
-      invalid = scopes - allowed_scopes
+      invalid = scopes.reject { |name| allowed_scopes.include?(name) }
       if invalid.any?
         raise Error.new(:scopes_not_allowed, "Scopes not allowed: #{invalid.join(",")}")
       end
