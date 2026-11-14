@@ -44,7 +44,7 @@
 
 ## 应用内一键登录：必须先绑定
 
-插件同时提供**论坛网页登录**与 **App 内原生登录**（0.4.0+，鸿蒙 Account Kit）。网页登录流程是：
+插件同时提供**论坛网页登录**与 **App 内原生登录**（0.5.0+，鸿蒙 / 安卓 Account Kit）。网页登录流程是：
 
 1. 用户在 App 里打开论坛授权页；
 2. 在论坛页面选择「华为登录」，完成论坛登录；
@@ -61,7 +61,8 @@ App 内原生一键登录只对**已经在论坛绑定过华为账号**的用户
 
 ## App 内原生登录（鸿蒙 Account Kit）
 
-0.4.0 起提供原生登录接口：App **不打开浏览器**，直接用系统里已登录的华为账号拿 ID Token，
+0.5.0 起提供原生登录接口：App **不打开浏览器**，直接用系统里已登录的华为账号拿 ID Token；
+鸿蒙走 `@hms.core.authentication`，安卓走 HMS Account Kit 原生 Activity，
 把 ID Token 交给插件验签，插件按 UnionID 找到**已绑定华为**的论坛用户后签发用户 API Key。
 
 ### 前提：论坛用户必须先绑定华为
@@ -82,8 +83,9 @@ UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: union_id)
 | `huawei_login_native_enabled` | 打开原生登录接口；总开关 `huawei_login_enabled` 也必须打开 |
 | `huawei_login_native_client_ids` | 允许的 ID Token `aud`（App 的移动应用 Client ID），逗号/空格分隔；留空时用鸿蒙/安卓浏览器 Client ID 兜底 |
 
-鸿蒙 App 的 `module.json5` 必须配置 Account Kit 的 `client_id` 元数据，并且 AGC 里登记了
-对应签名证书的 SHA-256 指纹。
+鸿蒙 App 的 `module.json5` 必须配置 Account Kit 的 `client_id` 元数据；安卓 App 通过
+`EntryHuaweiLoginActivity` 调 HMS Account Kit。两端都要在 AGC 里登记对应签名证书的 SHA-256 指纹，
+并把移动应用 Client ID 填进 `huawei_login_native_client_ids`（**不能只依赖浏览器 Client ID 兜底**）。
 
 ### 接口
 
@@ -110,7 +112,7 @@ POST /huawei-login/user-api-key
 |--|--|
 | `huawei_login.disabled` | 原生登录未开启 |
 | `huawei_login.nonce_mismatch` | nonce 缺失 / 已消费 / 格式不对 |
-| `huawei_login.invalid_token` | ID Token 验签、`aud`、`iss`、`exp`、`nonce` 任一项失败 |
+| `huawei_login.invalid_token` | ID Token 验签、`aud`、`iss`、`exp`、`nonce` 任一项失败，或 Token 已重放 |
 | `huawei_login.not_linked` | 该 UnionID 没有绑定论坛用户 |
 | `huawei_login.second_factor_required` | 论坛账号启用了 2FA，原生一键不绕过 |
 | `huawei_login.pending_approval` / `suspended` | 账号待审核 / 已停用 |
@@ -121,7 +123,9 @@ POST /huawei-login/user-api-key
 ### 安全口径
 
 - 只信验签后的 ID Token；`sub` 是 UnionID，`OpenID` 不参与身份。
-- challenge 一次性、5 分钟过期；ID Token 的 `nonce` 必须与 challenge 相同。
+- challenge 一次性、5 分钟过期；鸿蒙 ID Token 的 `nonce` 必须与 challenge 相同。
+- 安卓 Account Kit 没有 nonce 参数：允许 `nonce` 缺失 / `default` 的 ID Token，但要求 `iat`
+  不超过 2 分钟，并按 Token 哈希做一次性缓存防重放。
 - 验签只用华为公开 JWKS，不需要 client_secret。
 - 只给已绑定用户签发；不自动注册，不按邮箱自动关联。
 - 2FA 用户直接拒绝，避免绕过。

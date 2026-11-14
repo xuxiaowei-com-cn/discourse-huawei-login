@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "digest"
+
 module HuaweiLogin
   # 原生 App（鸿蒙 Account Kit）使用的登录接口。
   #
@@ -21,7 +23,7 @@ module HuaweiLogin
     def status
       render json: {
         plugin: "discourse-huawei-login",
-        version: "0.4.0",
+        version: "0.5.0",
         enabled: SiteSetting.huawei_login_enabled? &&
           (HuaweiLogin::Credentials.any? || native_enabled?),
         native: native_enabled?,
@@ -45,12 +47,20 @@ module HuaweiLogin
       # 一次性消费：验签失败也不允许同一个 nonce 再试
       Discourse.cache.delete(nonce_cache_key(nonce))
 
+      token = params[:id_token].to_s
+      # Android Account Kit 的 ID Token 没有 nonce：允许缺失，但要求 iat 不超过 2 分钟，
+      # 并按 token 哈希做一次性缓存，避免同一个 Token 被重复使用。
+      replay_key = token_replay_cache_key(token)
+      return render_error("huawei_login.invalid_token", 401) if Discourse.cache.read(replay_key)
+
       payload =
         HuaweiLogin::IdToken.verify(
-          params[:id_token].to_s,
+          token,
           client_ids: allowed_client_ids,
           nonce: nonce,
+          allow_missing_nonce: true,
         )
+      Discourse.cache.write(replay_key, true, expires_in: 5.minutes)
       union_id = payload["sub"].to_s
       association =
         UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: union_id)
@@ -104,6 +114,10 @@ module HuaweiLogin
 
     def valid_nonce?(nonce)
       nonce.match?(/\A[0-9a-f]{64}\z/)
+    end
+
+    def token_replay_cache_key(token)
+      "huawei_login:token:#{Digest::SHA256.hexdigest(token)}"
     end
 
     # 每个 IP 每分钟最多取 30 个 challenge；缓存不可用时只记一次、不阻断登录。

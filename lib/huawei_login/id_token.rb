@@ -26,9 +26,12 @@ module HuaweiLogin
     # ID Token 从签发到换 key 的窗口；Account Kit 的 ID Token 不会长期有效，
     # 这里只放宽 5 分钟，超过就要求重新授权。
     MAX_IAT_AGE = 5.minutes
+    # Android Account Kit 没有 nonce 参数：没有 nonce 的 Token 只能放宽到 2 分钟，
+    # 并配合 NativeController 的一次性 token 缓存防重放。
+    MAX_IAT_AGE_WITHOUT_NONCE = 2.minutes
 
     class << self
-      def verify(token, client_ids:, nonce:)
+      def verify(token, client_ids:, nonce:, allow_missing_nonce: false)
         header, payload, signing_input, signature = decode(token)
         alg = header["alg"].to_s
         raise Error.new(:unsupported_algorithm) unless ALLOWED_ALGORITHMS.include?(alg)
@@ -44,8 +47,16 @@ module HuaweiLogin
         exp = payload["exp"].to_i
         iat = payload["iat"].to_i
         raise Error.new(:expired) if exp <= now
-        raise Error.new(:issued_at) if iat <= 0 || iat > now + 60 || iat < now - MAX_IAT_AGE.to_i
-        raise Error.new(:nonce) unless payload["nonce"].to_s == nonce.to_s
+        raise Error.new(:issued_at) if iat <= 0 || iat > now + 60
+
+        token_nonce = payload["nonce"].to_s
+        if token_nonce.empty? || token_nonce == "default"
+          raise Error.new(:nonce) unless allow_missing_nonce
+          raise Error.new(:issued_at) if iat < now - MAX_IAT_AGE_WITHOUT_NONCE.to_i
+        else
+          raise Error.new(:nonce) unless token_nonce == nonce.to_s
+          raise Error.new(:issued_at) if iat < now - MAX_IAT_AGE.to_i
+        end
         raise Error.new(:subject) if payload["sub"].to_s.empty?
 
         payload
