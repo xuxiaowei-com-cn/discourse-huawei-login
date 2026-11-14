@@ -59,7 +59,7 @@ App 内原生一键登录只对**已经在论坛绑定过华为账号**的用户
 > 会走 Discourse 标准的关联账号流程，插件已实现 `can_connect_existing_user? => true`，
 > 把 `provider_uid=UnionID` 关联到当前登录用户。原生一键登录就按这条关联找用户。
 
-## App 内原生登录（鸿蒙 Account Kit）
+## App 内原生登录（鸿蒙 / 安卓 Account Kit）
 
 0.5.0 起提供原生登录接口：App **不打开浏览器**，直接用系统里已登录的华为账号拿 ID Token；
 鸿蒙走 `@hms.core.authentication`，安卓走 HMS Account Kit 原生 Activity，
@@ -81,11 +81,19 @@ UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: union_id)
 | 设置 | 说明 |
 |--|--|
 | `huawei_login_native_enabled` | 打开原生登录接口；总开关 `huawei_login_enabled` 也必须打开 |
-| `huawei_login_native_client_ids` | 允许的 ID Token `aud`（App 的移动应用 Client ID），逗号/空格分隔；留空时用鸿蒙/安卓浏览器 Client ID 兜底 |
+| `huawei_login_native_client_ids` | 允许的 ID Token `aud`，逗号/空格分隔。鸿蒙填 AGC 的 **OAuth Client ID**；安卓 HMS Account Kit 填 AGC 的 **APP ID**（不是 OAuth Client ID）。留空时会回退到浏览器 Client ID，但安卓的 `aud` 是 APP ID，回退值通常匹配不上，**必须显式填写** |
+
+> **鸿蒙和安卓的 `aud` 不是同一个值**：鸿蒙 ID Token 的 `aud` 是 AGC 的 OAuth Client ID；
+> 安卓 HMS Account Kit 的 `aud` 是 AGC 应用信息里的 **APP ID**（例如测试包 `io.xuxiaowei.android.test`
+> 的 APP ID 是 `119578923`，而 Client ID 是 `2058960100181179072`）。
+> 同一个论坛同时服务两端时，把两端的值（以及 dev / test / prod 各应用的值）都填进去。
+> 配置不匹配时返回 `huawei_login.invalid_token`；0.5.1+ 的日志会打印实际 `aud`，例如
+> `[huawei-login] ID token rejected: audience aud=["119578923"]`，可直接对照修正。
 
 鸿蒙 App 的 `module.json5` 必须配置 Account Kit 的 `client_id` 元数据；安卓 App 通过
 `EntryHuaweiLoginActivity` 调 HMS Account Kit。两端都要在 AGC 里登记对应签名证书的 SHA-256 指纹，
-并把移动应用 Client ID 填进 `huawei_login_native_client_ids`（**不能只依赖浏览器 Client ID 兜底**）。
+并把**对应的 ID**（鸿蒙 Client ID / 安卓 APP ID）填进 `huawei_login_native_client_ids`
+（**不能只依赖浏览器 Client ID 兜底**）。
 
 ### 接口
 

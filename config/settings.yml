@@ -47,9 +47,10 @@ huawei:
     type: bool
     area: "login"
 
-  # 允许的 ID Token audience（App 的 client_id），逗号/空格分隔。
-  # 留空时用上面鸿蒙、安卓两套浏览器 Client ID 兜底；App 的移动应用 client_id 与
-  # 网页应用不同时，必须在这里显式填写。
+  # 允许的 ID Token audience，逗号/空格分隔。
+  # 鸿蒙填 AGC 的 OAuth Client ID；安卓 HMS Account Kit 的 aud 是 AGC 的 APP ID（不是 Client ID）。
+  # 留空时会回退到上面鸿蒙、安卓两套浏览器 Client ID；安卓的 aud 是 APP ID，通常匹配不上，
+  # 因此安卓必须在这里显式填写 APP ID。多个应用（dev / test / prod）全部列出。
   huawei_login_native_client_ids:
     default: ""
     type: string

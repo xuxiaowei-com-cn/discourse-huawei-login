@@ -41,7 +41,11 @@ module HuaweiLogin
 
         raise Error.new(:issuer) unless payload["iss"].to_s == ISSUER
         audiences = Array(payload["aud"]).map(&:to_s)
-        raise Error.new(:audience) if (audiences & Array(client_ids).map(&:to_s)).empty?
+        if (audiences & Array(client_ids).map(&:to_s)).empty?
+          # 把实际 aud 带进日志：鸿蒙是 OAuth Client ID，安卓 HMS Account Kit 是 AGC APP ID，
+          # 两者混用时只看 invalid_token 无法定位。
+          raise Error.new(:audience, "aud=#{audiences.inspect}")
+        end
 
         now = Time.now.to_i
         exp = payload["exp"].to_i

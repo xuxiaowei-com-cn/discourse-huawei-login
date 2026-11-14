@@ -23,7 +23,7 @@ module HuaweiLogin
     def status
       render json: {
         plugin: "discourse-huawei-login",
-        version: "0.5.0",
+        version: "0.5.1",
         enabled: SiteSetting.huawei_login_enabled? &&
           (HuaweiLogin::Credentials.any? || native_enabled?),
         native: native_enabled?,
@@ -78,7 +78,7 @@ module HuaweiLogin
       encrypted = HuaweiLogin::UserApiKeyIssuer.new(user: user, params: params).issue
       render json: { payload: encrypted }
     rescue HuaweiLogin::IdToken::Error => e
-      Rails.logger.warn("[huawei-login] ID token rejected: #{e.reason}")
+      Rails.logger.warn("[huawei-login] ID token rejected: #{e.reason} #{e.message}")
       render_error("huawei_login.invalid_token", 401)
     rescue HuaweiLogin::UserApiKeyIssuer::Error => e
       Rails.logger.warn("[huawei-login] API key issue failed: #{e.reason}")
