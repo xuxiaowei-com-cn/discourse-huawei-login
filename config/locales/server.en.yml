@@ -10,3 +10,4 @@ en:
     huawei_login_client_secret: "App Secret of the Huawei app"
     huawei_login_scope: "OAuth scopes, space separated; defaults to the minimal openid profile"
     huawei_login_button_title: "Text shown on the HUAWEI login button"
+    huawei_login_first_on_huawei_device: "Put the HUAWEI login button first among all third-party logins on Huawei devices (HUAWEI/HONOR/HarmonyOS)"

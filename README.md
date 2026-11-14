@@ -59,8 +59,23 @@ https://你的论坛域名/auth/huawei/callback
 | `huawei_login_client_secret` | 华为应用 App Secret |
 | `huawei_login_scope` | 授权 scope，空格分隔多个，默认 `openid profile` |
 | `huawei_login_button_title` | 登录按钮文字，默认「华为登录」 |
+| `huawei_login_first_on_huawei_device` | 在华为设备上把华为登录排到所有第三方登录的首位，默认开启 |
 
 - 总开关打开，并且 App ID / App Secret 都已填写，登录按钮才会出现。
+
+## 华为设备上优先展示
+
+登录页的第三方登录按钮顺序默认由 provider 注册顺序决定，华为通常排在后面。开启
+`huawei_login_first_on_huawei_device`（默认开启）后：
+
+- `assets/javascripts/discourse/initializers/huawei-login-order.js` 用 User-Agent
+  识别华为系设备（`HUAWEI`、`HONOR`、`HarmonyOS`、`OpenHarmony`、`ArkWeb`、`HMSCore`），
+  命中时给 `<html>` 加上 `huawei-device` 类；
+- `assets/stylesheets/huawei-login.scss` 用 flex 的 `order: -1` 把
+  `#login-buttons .btn-social.huawei` 排到首位。
+
+用 CSS `order` 而不是移动 DOM，好处是登录按钮无论何时渲染都能生效，不依赖渲染时机。
+非华为设备、或关闭该设置时，顺序保持 Discourse 默认。
 
 ## 登录流程
 

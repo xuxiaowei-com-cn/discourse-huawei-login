@@ -1,0 +1,12 @@
+// 华为设备上，把「华为登录」按钮排到所有第三方登录按钮的最前面。
+// 是否启用由站点设置 huawei_login_first_on_huawei_device 控制，
+// huawei-device 类由 huawei-login-order.js 根据 User-Agent 添加。
+.huawei-device {
+  #login-buttons {
+    // #login-buttons 是 flex 容器（桌面端纵向排列、移动端横向换行），
+    // order 为负值即可让华为按钮排到首位。
+    .btn-social.huawei {
+      order: -1;
+    }
+  }
+}

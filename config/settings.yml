@@ -27,3 +27,11 @@ huawei:
     client: true
     type: string
     area: "login"
+
+  # 在华为系设备（HUAWEI / HONOR / HarmonyOS 等）上，
+  # 把华为登录按钮排到所有第三方登录按钮的最前面
+  huawei_login_first_on_huawei_device:
+    default: true
+    client: true
+    type: bool
+    area: "login"
