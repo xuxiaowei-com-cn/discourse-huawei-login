@@ -14,8 +14,8 @@ en:
     huawei_login_browser_client_choices:
       harmony: "HarmonyOS app"
       android: "Android app"
-    huawei_login_client_id: "Legacy single-app Client ID (used only when both HarmonyOS and Android sets are incomplete)"
-    huawei_login_client_secret: "Legacy single-app Client Secret (used only when both HarmonyOS and Android sets are incomplete)"
+    huawei_login_native_enabled: "Enable in-app native HUAWEI ID login (HarmonyOS Account Kit; only issues API keys to users already linked to HUAWEI)"
+    huawei_login_native_client_ids: "Allowed mobile app Client IDs (ID token aud), comma/space separated; falls back to the HarmonyOS/Android browser Client IDs when blank"
     huawei_login_scope: "OAuth scopes, space separated; defaults to the minimal openid profile"
     huawei_login_button_title: "Text shown on the HUAWEI login button"
     huawei_login_first_on_huawei_device: "Put the HUAWEI login button first among all third-party logins on Huawei devices (HUAWEI/HONOR/HarmonyOS)"

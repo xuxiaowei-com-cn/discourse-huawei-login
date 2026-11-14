@@ -1,0 +1,126 @@
+# frozen_string_literal: true
+
+require "base64"
+require "json"
+require "openssl"
+
+module HuaweiLogin
+  # 校验华为 Account Kit 返回的 ID Token。
+  #
+  # 只做本地验签：从华为 JWKS 取公钥，校验 iss / aud / exp / iat / nonce，再取出 sub（UnionID）。
+  # 不换授权码，因此插件不需要 client_secret；这也让同一个论坛可以服务多个 App 版本 / 平台。
+  class IdToken
+    class Error < StandardError
+      attr_reader :reason
+
+      def initialize(reason, message = nil)
+        @reason = reason
+        super(message || reason.to_s)
+      end
+    end
+
+    JWKS_URL = "https://oauth-login.cloud.huawei.com/oauth2/v3/certs"
+    JWKS_CACHE_KEY = "huawei_login:jwks"
+    ISSUER = "https://accounts.huawei.com"
+    ALLOWED_ALGORITHMS = %w[RS256 PS256].freeze
+    # ID Token 从签发到换 key 的窗口；Account Kit 的 ID Token 不会长期有效，
+    # 这里只放宽 5 分钟，超过就要求重新授权。
+    MAX_IAT_AGE = 5.minutes
+
+    class << self
+      def verify(token, client_ids:, nonce:)
+        header, payload, signing_input, signature = decode(token)
+        alg = header["alg"].to_s
+        raise Error.new(:unsupported_algorithm) unless ALLOWED_ALGORITHMS.include?(alg)
+
+        key = public_key_for(header["kid"].to_s)
+        raise Error.new(:signature) unless verify_signature(key, alg, signing_input, signature)
+
+        raise Error.new(:issuer) unless payload["iss"].to_s == ISSUER
+        audiences = Array(payload["aud"]).map(&:to_s)
+        raise Error.new(:audience) if (audiences & Array(client_ids).map(&:to_s)).empty?
+
+        now = Time.now.to_i
+        exp = payload["exp"].to_i
+        iat = payload["iat"].to_i
+        raise Error.new(:expired) if exp <= now
+        raise Error.new(:issued_at) if iat <= 0 || iat > now + 60 || iat < now - MAX_IAT_AGE.to_i
+        raise Error.new(:nonce) unless payload["nonce"].to_s == nonce.to_s
+        raise Error.new(:subject) if payload["sub"].to_s.empty?
+
+        payload
+      end
+
+      private
+
+      def decode(token)
+        parts = token.to_s.split(".")
+        raise Error.new(:format) unless parts.length == 3
+
+        header = JSON.parse(base64url_decode(parts[0]))
+        payload = JSON.parse(base64url_decode(parts[1]))
+        signature = base64url_decode(parts[2])
+        [header, payload, "#{parts[0]}.#{parts[1]}", signature]
+      rescue JSON::ParserError, ArgumentError
+        raise Error.new(:format)
+      end
+
+      def base64url_decode(value)
+        value = value.to_s.tr("-_", "+/")
+        value += "=" * ((4 - value.length % 4) % 4)
+        Base64.strict_decode64(value)
+      end
+
+      def public_key_for(kid)
+        jwk = jwks["keys"].to_a.find { |item| item["kid"].to_s == kid }
+        if jwk.nil?
+          # 华为轮换公钥时，旧缓存里可能没有新的 kid：强制刷新一次
+          jwk = jwks(force: true)["keys"].to_a.find { |item| item["kid"].to_s == kid }
+        end
+        raise Error.new(:unknown_key) if jwk.nil?
+
+        rsa_from_jwk(jwk)
+      end
+
+      def jwks(force: false)
+        Discourse.cache.delete(JWKS_CACHE_KEY) if force
+        Discourse.cache.fetch(JWKS_CACHE_KEY, expires_in: 1.hour) do
+          connection = Faraday.new do |conn|
+            conn.options.timeout = 5
+            conn.options.open_timeout = 3
+          end
+          response = connection.get(JWKS_URL)
+          raise Error.new(:jwks) unless response.success?
+
+          JSON.parse(response.body)
+        end
+      rescue Faraday::Error, JSON::ParserError
+        raise Error.new(:jwks)
+      end
+
+      def rsa_from_jwk(jwk)
+        n = OpenSSL::BN.new(base64url_decode(jwk["n"]), 2)
+        e = OpenSSL::BN.new(base64url_decode(jwk["e"]), 2)
+        sequence = OpenSSL::ASN1::Sequence.new(
+          [OpenSSL::ASN1::Integer.new(n), OpenSSL::ASN1::Integer.new(e)],
+        )
+        OpenSSL::PKey::RSA.new(sequence.to_der)
+      rescue OpenSSL::OpenSSLError, ArgumentError
+        raise Error.new(:unknown_key)
+      end
+
+      def verify_signature(key, alg, signing_input, signature)
+        case alg
+        when "RS256"
+          key.verify(OpenSSL::Digest::SHA256.new, signature, signing_input)
+        when "PS256"
+          key.verify_pss("SHA256", signature, signing_input, salt_length: :digest, mgf1_hash: "SHA256")
+        else
+          false
+        end
+      rescue OpenSSL::OpenSSLError
+        false
+      end
+    end
+  end
+end

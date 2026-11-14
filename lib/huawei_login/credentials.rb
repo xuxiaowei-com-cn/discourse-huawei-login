@@ -8,8 +8,7 @@ module HuaweiLogin
   # 到底用鸿蒙那套还是安卓那套，不影响“登录的是同一个华为用户”。
   #
   # 两套都填时按站点设置 huawei_login_browser_client 选；选中的那套不完整（只填了
-  # Client ID 没填 Secret）时退回另一套。两套都没填时退回旧的单应用配置，保证老站点
-  # 升级插件后不会突然不能登录。
+  # Client ID 没填 Secret）时退回另一套。两套都填不完整时浏览器登录不可用。
   class Credentials
     SUPPORTED_PLATFORMS = %w[harmony android].freeze
 
@@ -25,22 +24,20 @@ module HuaweiLogin
       @client_id.present? && @client_secret.present?
     end
 
-    # 当前站点实际使用的一套凭证；一套都不完整时返回 nil。
+    # 当前站点实际使用的一套凭证；鸿蒙 / 安卓两套都不完整时返回 nil。
     def self.current
       ordered_platforms.each do |platform|
         credentials = for_platform(platform)
         return credentials if credentials.complete?
       end
-
-      legacy = new("legacy", SiteSetting.huawei_login_client_id, SiteSetting.huawei_login_client_secret)
-      legacy.complete? ? legacy : nil
+      nil
     end
 
     def self.any?
       !current.nil?
     end
 
-    # 先看站点设置选中的平台，再看另一套；两套都没填时 current 会退回 legacy。
+    # 先看站点设置选中的平台，再看另一套。
     def self.ordered_platforms
       preferred = SiteSetting.huawei_login_browser_client.to_s
       preferred = "harmony" unless SUPPORTED_PLATFORMS.include?(preferred)

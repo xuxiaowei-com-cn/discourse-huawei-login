@@ -39,16 +39,20 @@ huawei:
       - "android"
     area: "login"
 
-  # 旧版单应用配置：只在上面两套都不完整时兜底，方便已上线的站点平滑升级。
-  huawei_login_client_id:
-    default: ""
-    type: string
+  # App 内原生登录（鸿蒙 Account Kit）：
+  # App 用系统华为账号拿 ID Token，插件验签后按 UnionID 找已绑定华为的论坛用户，
+  # 再签发用户 API Key。关闭时只保留网页 OAuth。
+  huawei_login_native_enabled:
+    default: false
+    type: bool
     area: "login"
 
-  huawei_login_client_secret:
+  # 允许的 ID Token audience（App 的 client_id），逗号/空格分隔。
+  # 留空时用上面鸿蒙、安卓两套浏览器 Client ID 兜底；App 的移动应用 client_id 与
+  # 网页应用不同时，必须在这里显式填写。
+  huawei_login_native_client_ids:
     default: ""
     type: string
-    secret: true
     area: "login"
 
   # 最小权限：openid 登录，profile 昵称头像；需要邮箱时加 email

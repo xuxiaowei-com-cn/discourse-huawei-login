@@ -37,25 +37,96 @@
 
 - 只填一套：直接用这一套，不需要改选择项；
 - 两套都填：按 `huawei_login_browser_client` 选；如果选中的那套只填了一半，自动退回另一套；
-- 两套都没填：退回旧版的 `huawei_login_client_id` / `huawei_login_client_secret`，保证老站点升级后还能登录；
+- 两套都没填：浏览器登录不可用。
 - 两套各自在华为后台配置的回调地址都必须是 `https://你的论坛域名/auth/huawei/callback`，并且与实际回调完全一致。
 
 > 两套都填时，到底用鸿蒙还是安卓的凭证，**不影响登录的是谁**：UnionID 相同的用户在两边是同一个人。
 
 ## 应用内一键登录：必须先绑定
 
-当前插件提供的是**论坛网页登录**：
+插件同时提供**论坛网页登录**与 **App 内原生登录**（0.4.0+，鸿蒙 Account Kit）。网页登录流程是：
 
 1. 用户在 App 里打开论坛授权页；
 2. 在论坛页面选择「华为登录」，完成论坛登录；
 3. 再授权应用的用户 API 密钥。
 
-以后 App 接入原生 Account Kit 一键登录时，只对**已经在论坛绑定过华为账号**的用户生效：
+App 内原生一键登录只对**已经在论坛绑定过华为账号**的用户生效：
 
 - 已绑定：按华为 `UnionID` 找到论坛用户，签发用户 API Key；
 - 未绑定：原生接口返回 `not_linked`，App 引导用户先走上面的浏览器登录 / 绑定流程。
 
-> 当前插件的网页登录会在用户首次用华为登录时创建 / 使用华为关联的论坛账号；**把华为绑定到已有论坛账号的独立页面还没有做**。原生一键登录上线前，需要补这个绑定入口，否则老用户无法把华为绑到自己的老账号上。
+> 绑定已有论坛账号不需要单独的页面：登录论坛后访问 `/auth/huawei`（或在「偏好设置 → 关联账号」里点华为）
+> 会走 Discourse 标准的关联账号流程，插件已实现 `can_connect_existing_user? => true`，
+> 把 `provider_uid=UnionID` 关联到当前登录用户。原生一键登录就按这条关联找用户。
+
+## App 内原生登录（鸿蒙 Account Kit）
+
+0.4.0 起提供原生登录接口：App **不打开浏览器**，直接用系统里已登录的华为账号拿 ID Token，
+把 ID Token 交给插件验签，插件按 UnionID 找到**已绑定华为**的论坛用户后签发用户 API Key。
+
+### 前提：论坛用户必须先绑定华为
+
+原生一键登录**不自动注册、不自动按邮箱关联**。它只查：
+
+```ruby
+UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: union_id)
+```
+
+查不到就返回 `huawei_login.not_linked`。绑定关系由网页华为登录（新账号）写入，或由已登录用户
+走 Discourse 标准的「关联账号」流程写入；插件已实现 `can_connect_existing_user? => true`。
+
+### 插件设置
+
+| 设置 | 说明 |
+|--|--|
+| `huawei_login_native_enabled` | 打开原生登录接口；总开关 `huawei_login_enabled` 也必须打开 |
+| `huawei_login_native_client_ids` | 允许的 ID Token `aud`（App 的移动应用 Client ID），逗号/空格分隔；留空时用鸿蒙/安卓浏览器 Client ID 兜底 |
+
+鸿蒙 App 的 `module.json5` 必须配置 Account Kit 的 `client_id` 元数据，并且 AGC 里登记了
+对应签名证书的 SHA-256 指纹。
+
+### 接口
+
+```text
+POST /huawei-login/challenge
+  → { "nonce": "<64 位十六进制>", "expires_in": 300 }
+
+POST /huawei-login/user-api-key
+  form:
+    id_token=<Account Kit 返回的 ID Token>
+    nonce=<challenge 的 nonce>
+    public_key=<App 生成的 RSA 公钥 PEM>
+    padding=oaep
+    client_id=<App 安装级 client_id，32 位十六进制>
+    scopes=read,write,session_info,notifications
+    application_name=论坛坞
+    push_url=https://push.api.xuxiaowei.com.cn/receive
+    platform=harmony
+    app_version=0.0.9
+  → { "payload": "<Base64(RSA 加密的 {key,nonce,push,api})>" }
+```
+
+错误：
+
+| error | 含义 |
+|--|--|
+| `huawei_login.disabled` | 原生登录未开启 |
+| `huawei_login.nonce_mismatch` | nonce 缺失 / 已消费 / 格式不对 |
+| `huawei_login.invalid_token` | ID Token 验签、`aud`、`iss`、`exp`、`nonce` 任一项失败 |
+| `huawei_login.not_linked` | 该 UnionID 没有绑定论坛用户 |
+| `huawei_login.second_factor_required` | 论坛账号启用了 2FA，原生一键不绕过 |
+| `huawei_login.pending_approval` / `suspended` | 账号待审核 / 已停用 |
+| `huawei_login.scopes_not_allowed` | 请求的 scope 不在站点白名单 |
+
+`GET /huawei-login/status` 返回插件版本、`enabled`、`native`；App 只应在 `native=true` 时显示入口。
+
+### 安全口径
+
+- 只信验签后的 ID Token；`sub` 是 UnionID，`OpenID` 不参与身份。
+- challenge 一次性、5 分钟过期；ID Token 的 `nonce` 必须与 challenge 相同。
+- 验签只用华为公开 JWKS，不需要 client_secret。
+- 只给已绑定用户签发；不自动注册，不按邮箱自动关联。
+- 2FA 用户直接拒绝，避免绕过。
 
 ## 安装
 
@@ -111,12 +182,11 @@ https://你的论坛域名/auth/huawei/callback
 | `huawei_login_harmony_client_id` / `..._secret` | 鸿蒙应用凭证（与安卓二选一） |
 | `huawei_login_android_client_id` / `..._secret` | 安卓应用凭证（与鸿蒙二选一） |
 | `huawei_login_browser_client` | 两套都填时优先用哪一套 |
-| `huawei_login_client_id` / `..._secret` | 旧版单应用配置，仅在两套新配置都不完整时兜底 |
 | `huawei_login_scope` | 授权 scope，空格分隔多个，默认 `openid profile` |
 | `huawei_login_button_title` | 登录按钮文字，默认「华为登录」 |
 | `huawei_login_first_on_huawei_device` | 在华为设备上把华为登录排到所有第三方登录的首位，默认开启 |
 
-- 总开关打开，并且至少有一套完整的 Client ID / Secret（或旧版配置）时，登录按钮才会出现。
+- 总开关打开，并且至少有一套完整的 Client ID / Secret 时，登录按钮才会出现。
 
 ## 华为设备上优先展示
 
@@ -157,12 +227,12 @@ https://你的论坛域名/auth/huawei/callback
 - 只有申请了 `email` scope 才会返回邮箱；插件不会把华为返回的邮箱当作已验证邮箱（`primary_email_verified?` 返回 `false`），因此不会用它自动关联已有账号。
 - 没有邮箱时，用户首次登录会进入注册页填写并验证邮箱。
 - 应用内一键登录只对已绑定华为的论坛用户开放；未绑定时返回 `not_linked`，引导走浏览器登录 / 绑定。
-- 把华为绑定到已有账号的独立页面尚未实现，见上文「应用内一键登录：必须先绑定」。
+- 已登录用户可以在 Discourse 的「偏好设置 → 关联账号」里绑定 / 解绑华为；插件已打开 `can_connect_existing_user?`。
 
 ## 常见问题
 
 **登录按钮不显示？**
-确认总开关已打开，并且至少有一套完整的 Client ID / Client Secret（鸿蒙、安卓或旧版配置）。
+确认总开关已打开，并且至少有一套完整的 Client ID / Client Secret（鸿蒙或安卓）。
 
 **授权后报 `error: 1101`？**
 参数或凭证错误，常见原因是 Client Secret 填错、回调地址与华为后台配置不一致，日志里会有 `error_description`。

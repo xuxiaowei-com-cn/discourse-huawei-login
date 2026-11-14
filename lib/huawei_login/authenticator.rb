@@ -44,5 +44,12 @@ module HuaweiLogin
     def primary_email_verified?(auth_token)
       false
     end
+
+    # 允许已登录用户把华为账号绑定到自己的论坛账号：
+    # Discourse 的「我的 → 偏好设置 → 关联账号」会走这条流程（/auth/huawei 时已有 current_user），
+    # ManagedAuthenticator 会把 provider_uid=UnionID 关联到该用户。原生一键登录就按这条绑定关系找用户。
+    def can_connect_existing_user?
+      true
+    end
   end
 end
