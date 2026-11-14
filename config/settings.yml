@@ -5,6 +5,41 @@ huawei:
     type: bool
     area: "login"
 
+  # 浏览器登录只需要下面两套中的**任意一套**：同一个开发者账号下，鸿蒙应用与安卓应用
+  # 返回的 UnionID 相同，用哪一套凭证登录都指向同一个华为用户。
+  # 两套都填时按 huawei_login_browser_client 选；选中的一套不完整时自动退回另一套。
+  huawei_login_harmony_client_id:
+    default: ""
+    type: string
+    area: "login"
+
+  huawei_login_harmony_client_secret:
+    default: ""
+    type: string
+    secret: true
+    area: "login"
+
+  huawei_login_android_client_id:
+    default: ""
+    type: string
+    area: "login"
+
+  huawei_login_android_client_secret:
+    default: ""
+    type: string
+    secret: true
+    area: "login"
+
+  # 两套都配置时优先使用哪一套；选中的那套不完整时自动使用另一套。
+  huawei_login_browser_client:
+    default: "harmony"
+    type: enum
+    choices:
+      - "harmony"
+      - "android"
+    area: "login"
+
+  # 旧版单应用配置：只在上面两套都不完整时兜底，方便已上线的站点平滑升级。
   huawei_login_client_id:
     default: ""
     type: string

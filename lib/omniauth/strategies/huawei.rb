@@ -14,8 +14,11 @@ require "uri"
 #   2. 回调拿到 code，POST https://oauth-login.cloud.huawei.com/oauth2/v3/token
 #      （form-urlencoded：grant_type/code/client_id/client_secret/redirect_uri）
 #   3. POST https://account.cloud.huawei.com/rest.php?nsp_svc=GOpen.User.getInfo
-#      （form-urlencoded：access_token），拿到 openID/unionID/displayName/headPictureURL
-#   4. 用 unionID（没有时用 openID）建立/关联 Discourse 账号
+#      （form-urlencoded：access_token + getNickName=1），拿到 unionID/displayName/headPictureURL
+#   4. 只用 unionID 建立/关联 Discourse 账号；openID 只放在 extra 里排查，不作为身份
+#
+# 身份为什么必须是 unionID：同一个开发者账号下，不同应用（鸿蒙应用、安卓应用）返回的
+# unionID 相同，openID 不同。用 openID 会把同一个华为用户在不同应用 / 不同平台上认成多个人。
 #
 # Docs:
 #   https://developer.huawei.com/consumer/cn/doc/HMSCore-Guides/web-get-access-token-0000001050048946
@@ -99,8 +102,9 @@ class OmniAuth::Strategies::Huawei < ::OmniAuth::Strategies::OAuth2
   end
 
   uid do
-    raw = raw_info
-    raw["unionID"].presence || raw["openID"]
+    # 只用 UnionID：鸿蒙 / 安卓、不同应用之间同一个华为用户的值相同。
+    # 没有 UnionID 时 raw_info 已经抛错，不会退回 openID。
+    raw_info["unionID"]
   end
 
   info do
@@ -124,21 +128,25 @@ class OmniAuth::Strategies::Huawei < ::OmniAuth::Strategies::OAuth2
 
     response = api_http.post("/rest.php?nsp_svc=GOpen.User.getInfo") do |req|
       req.headers["Content-Type"] = "application/x-www-form-urlencoded"
-      req.body = URI.encode_www_form(access_token: access_token.token)
+      # getNickName=1：不传 / 传 0 时华为返回的是匿名化账号（如 182******74），
+      # 不是昵称；传 1 才会优先返回昵称，没有昵称时再退回匿名账号。
+      req.body = URI.encode_www_form(access_token: access_token.token, getNickName: 1)
     end
     data = parse_json(response.body)
 
-    if response.success? && data["error"].blank? &&
-         (data["unionID"].present? || data["openID"].present?)
+    if response.success? && data["error"].blank? && data["unionID"].present?
       @raw_info = data
     else
       message =
         data["error_description"].presence || data["error"].presence ||
           "Huawei userinfo request failed"
       log_warn(
-        "userinfo failed: status=#{response.status} error=#{data["error"]} sub_error=#{data["sub_error"]} #{message}",
+        "userinfo failed: status=#{response.status} error=#{data["error"]} sub_error=#{data["sub_error"]} unionID=#{data["unionID"].present?} #{message}",
       )
-      raise CallbackError.new(:huawei_userinfo_error, message)
+      # 有 openID 但没有 unionID：说明应用没有开通 UnionID，或华为返回异常。
+      # 不能用 openID 顶替，否则同一用户在不同应用 / 平台会被认成不同的人。
+      reason = data["error"].blank? && data["unionID"].blank? ? :huawei_union_id_missing : :huawei_userinfo_error
+      raise CallbackError.new(reason, message)
     end
   rescue Faraday::Error => e
     log_warn("userinfo request error: #{e.class}: #{e.message}")

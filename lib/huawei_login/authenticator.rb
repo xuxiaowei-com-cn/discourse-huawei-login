@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "credentials"
+
 module HuaweiLogin
   class Authenticator < ::Auth::ManagedAuthenticator
     def name
@@ -15,18 +17,25 @@ module HuaweiLogin
     end
 
     def enabled?
-      SiteSetting.huawei_login_enabled? &&
-        SiteSetting.huawei_login_client_id.present? &&
-        SiteSetting.huawei_login_client_secret.present?
+      SiteSetting.huawei_login_enabled? && HuaweiLogin::Credentials.any?
     end
 
     def register_middleware(omniauth)
       omniauth.provider :huawei,
                         setup: lambda { |env|
                           strategy = env["omniauth.strategy"]
-                          strategy.options[:client_id] = SiteSetting.huawei_login_client_id
-                          strategy.options[:client_secret] =
-                            SiteSetting.huawei_login_client_secret
+                          credentials = HuaweiLogin::Credentials.current
+                          if credentials.nil?
+                            # enabled? 已经保证不会走到这里；留空串让请求明确失败，而不是拿旧值登录
+                            strategy.options[:client_id] = ""
+                            strategy.options[:client_secret] = ""
+                          else
+                            strategy.options[:client_id] = credentials.client_id
+                            strategy.options[:client_secret] = credentials.client_secret
+                            # 只用于日志 / 排查：说明这次浏览器登录用的是鸿蒙还是安卓的凭证。
+                            # 身份不靠它区分，UnionID 才是唯一身份。
+                            env["huawei_login.platform"] = credentials.platform
+                          end
                         }
     end
 

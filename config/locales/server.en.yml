@@ -6,8 +6,16 @@ en:
       name: "Huawei Login"
   site_settings:
     huawei_login_enabled: "Enable HUAWEI ID login"
-    huawei_login_client_id: "App ID of the Huawei app"
-    huawei_login_client_secret: "App Secret of the Huawei app"
+    huawei_login_harmony_client_id: "HarmonyOS app Client ID (browser login; use this or the Android one)"
+    huawei_login_harmony_client_secret: "HarmonyOS app Client Secret (browser login; use this or the Android one)"
+    huawei_login_android_client_id: "Android app Client ID (browser login; use this or the HarmonyOS one)"
+    huawei_login_android_client_secret: "Android app Client Secret (browser login; use this or the HarmonyOS one)"
+    huawei_login_browser_client: "Which credential set to use when both are configured (falls back to the other if incomplete)"
+    huawei_login_browser_client_choices:
+      harmony: "HarmonyOS app"
+      android: "Android app"
+    huawei_login_client_id: "Legacy single-app Client ID (used only when both HarmonyOS and Android sets are incomplete)"
+    huawei_login_client_secret: "Legacy single-app Client Secret (used only when both HarmonyOS and Android sets are incomplete)"
     huawei_login_scope: "OAuth scopes, space separated; defaults to the minimal openid profile"
     huawei_login_button_title: "Text shown on the HUAWEI login button"
     huawei_login_first_on_huawei_device: "Put the HUAWEI login button first among all third-party logins on Huawei devices (HUAWEI/HONOR/HarmonyOS)"
