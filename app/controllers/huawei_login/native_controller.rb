@@ -10,6 +10,8 @@ module HuaweiLogin
   # 先在论坛完成绑定。绑定关系由网页华为登录（或后续的绑定接口）写入
   # user_associated_accounts，provider_name = "huawei"，provider_uid = UnionID。
   class NativeController < ::ApplicationController
+    requires_plugin "discourse-huawei-login"
+
     skip_before_action :verify_authenticity_token, raise: false
     skip_before_action :check_xhr, raise: false
     skip_before_action :preload_json, raise: false

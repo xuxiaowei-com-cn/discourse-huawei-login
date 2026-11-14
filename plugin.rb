@@ -23,6 +23,11 @@ auth_provider title_setting: "huawei_login_button_title",
               authenticator: HuaweiLogin::Authenticator.new
 
 after_initialize do
+  # 插件 app/controllers 下的控制器不会被自动加载，必须显式 require；
+  # 否则路由能匹配，但会报 uninitialized constant HuaweiLogin::NativeController（404）。
+  # 路径相对于本 plugin.rb（仓库根目录），不是 ../app。
+  require_relative "app/controllers/huawei_login/native_controller"
+
   Discourse::Application.routes.append do
     get "/huawei-login/status" => "huawei_login/native#status"
     post "/huawei-login/challenge" => "huawei_login/native#challenge"
