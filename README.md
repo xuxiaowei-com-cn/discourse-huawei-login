@@ -101,8 +101,6 @@ POST /huawei-login/user-api-key
     scopes=read,write,session_info,notifications
     application_name=论坛坞
     push_url=https://push.api.xuxiaowei.com.cn/receive
-    platform=harmony
-    app_version=0.0.9
   → { "payload": "<Base64(RSA 加密的 {key,nonce,push,api})>" }
 ```
 

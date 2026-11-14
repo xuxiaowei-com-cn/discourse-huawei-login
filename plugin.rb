@@ -7,7 +7,6 @@
 # url: https://cnb.cool/xuxiaowei.com.cn/discourse-huawei-login
 
 require_relative "lib/huawei_login/authenticator"
-require_relative "lib/huawei_login/credentials"
 require_relative "lib/huawei_login/id_token"
 require_relative "lib/huawei_login/user_api_key_issuer"
 require_relative "lib/omniauth/strategies/huawei"
