@@ -81,7 +81,7 @@ UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: union_id)
 | 设置 | 说明 |
 |--|--|
 | `huawei_login_native_enabled` | 打开原生登录接口；总开关 `huawei_login_enabled` 也必须打开 |
-| `huawei_login_native_client_ids` | 允许的 ID Token `aud`，列表设置，输入后回车添加。鸿蒙填 AGC 的 **OAuth Client ID**；安卓 HMS Account Kit 填 AGC 的 **APP ID**（不是 OAuth Client ID）。留空时会回退到浏览器 Client ID，但安卓的 `aud` 是 APP ID，回退值通常匹配不上，**必须显式填写** |
+| `huawei_login_native_client_ids` | 允许的 ID Token `aud`，列表设置，输入后回车添加，可配开发/测试/生产多个。鸿蒙填 `agconnect-services.json` 的 `appInfos[].client.app_id`；安卓填 Client ID（或 APP ID） |
 
 > **鸿蒙和安卓的 `aud` 不是同一个值**：鸿蒙 ID Token 的 `aud` 是 AGC 的 OAuth Client ID；
 > 安卓 HMS Account Kit 的 `aud` 是 AGC 应用信息里的 **APP ID**（例如测试包 `io.xuxiaowei.android.test`
@@ -92,7 +92,7 @@ UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: union_id)
 
 鸿蒙 App 的 `module.json5` 必须配置 Account Kit 的 `client_id` 元数据；安卓 App 通过
 `EntryHuaweiLoginActivity` 调 HMS Account Kit。两端都要在 AGC 里登记对应签名证书的 SHA-256 指纹，
-并把**对应的 ID**（鸿蒙 Client ID / 安卓 APP ID）填进 `huawei_login_native_client_ids`
+并把**对应的 ID**（鸿蒙 `appInfos[].client.app_id` / 安卓 Client ID 或 APP ID）填进 `huawei_login_native_client_ids`
 （**不能只依赖浏览器 Client ID 兜底**）。
 
 ### 接口

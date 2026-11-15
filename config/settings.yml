@@ -47,10 +47,9 @@ huawei:
     type: bool
     area: "login"
 
-  # 允许的 ID Token audience（列表，后台输入后回车/点加号添加）。
-  # 鸿蒙填 AGC 的 OAuth Client ID；安卓 HMS Account Kit 的 aud 是 AGC 的 APP ID（不是 Client ID）。
-  # 留空时会回退到上面鸿蒙、安卓两套浏览器 Client ID；安卓的 aud 是 APP ID，通常匹配不上，
-  # 因此安卓必须在这里显式填写 APP ID。多个应用（dev / test / prod）全部列出。
+  # 允许的 ID Token audience（列表，后台输入后回车/点加号添加，可填开发/测试/生产多个）。
+  # 鸿蒙填 agconnect-services.json 的 appInfos[].client.app_id；
+  # 安卓填 AGC 应用的 Client ID（或 APP ID，取决于 ID Token 的 aud）。
   huawei_login_native_client_ids:
     default: ""
     type: list
