@@ -65,6 +65,47 @@ App 内原生一键登录只对**已经在论坛绑定过华为账号**的用户
 鸿蒙走 `@hms.core.authentication`，安卓走 HMS Account Kit 原生 Activity，
 把 ID Token 交给插件验签，插件按 UnionID 找到**已绑定华为**的论坛用户后签发用户 API Key。
 
+### 流程图
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as 用户
+  participant App as 论坛坞 App
+  participant D as Discourse 论坛
+  participant P as discourse-huawei-login
+  participant H as 华为 Account Kit
+
+  Note over U,D: 前提：先在论坛绑定华为
+  U->>D: 登录论坛后访问 /auth/huawei
+  D->>H: 浏览器 OAuth 授权
+  H-->>D: UnionID / 用户信息
+  D->>D: 写入 user_associated_accounts<br/>(provider_uid = UnionID)
+
+  Note over U,App: 绑定完成后才能一键登录
+  U->>App: 点击「华为登录」
+  App->>P: GET /huawei-login/status
+  P-->>App: native=true
+  App->>P: POST /huawei-login/challenge
+  P-->>App: nonce
+  App->>H: 拉起系统华为账号授权
+  H-->>App: ID Token
+
+  App->>P: POST /huawei-login/user-api-key<br/>(ID Token + nonce + RSA 公钥)
+  P->>H: 拉取 JWKS 并本地验签
+  P->>P: 校验 iss / aud / exp / iat / nonce
+  P->>D: 按 UnionID 查已绑定论坛用户
+
+  alt 已绑定
+    P->>D: 创建 UserApiKey
+    P-->>App: RSA 加密的 {key, nonce, push, api}
+    App->>App: 私钥解密并保存账号
+  else 未绑定
+    P-->>App: huawei_login.not_linked
+    App->>U: 提示先走论坛绑定流程
+  end
+```
+
 ### 前提：论坛用户必须先绑定华为
 
 原生一键登录**不自动注册、不自动按邮箱关联**。它只查：
