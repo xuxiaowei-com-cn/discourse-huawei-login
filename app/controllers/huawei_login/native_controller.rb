@@ -112,7 +112,10 @@ module HuaweiLogin
 
     def allowed_client_ids
       configured =
-        SiteSetting.huawei_login_native_client_ids.to_s.split(/[,\s]+/).map(&:strip).reject(&:blank?)
+        Array(SiteSetting.huawei_login_native_client_ids)
+          .flat_map { |value| value.to_s.split(/[,\s|]+/) }
+          .map(&:strip)
+          .reject(&:blank?)
       if configured.empty?
         configured = [
           SiteSetting.huawei_login_harmony_client_id,
