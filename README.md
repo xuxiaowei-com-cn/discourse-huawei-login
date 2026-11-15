@@ -110,7 +110,7 @@ POST /huawei-login/user-api-key
     client_id=<App 安装级 client_id，32 位十六进制>
     scopes=read,write,session_info,notifications
     application_name=论坛坞
-    push_url=https://push.api.xuxiaowei.com.cn/receive
+    push_url=<可选；不传则为空，payload 的 push=false>
   → { "payload": "<Base64(RSA 加密的 {key,nonce,push,api})>" }
 ```
 

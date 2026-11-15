@@ -30,7 +30,8 @@ module HuaweiLogin
       client.keys.where(user_id: @user.id).destroy_all
       key = client.keys.create!(
         user_id: @user.id,
-        push_url: @params[:push_url],
+        # push_url 可选：调用方不传时落空字符串，UserApiKey#has_push? 为 false。
+        push_url: @params[:push_url].to_s,
         scopes: scopes.map { |name| UserApiKeyScope.new(name: name) },
       )
       encrypt(payload_for(key))
