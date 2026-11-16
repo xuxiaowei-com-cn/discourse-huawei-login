@@ -11,19 +11,22 @@ module HuaweiLogin
   #   GET /.well-known/applinking.json
   #   → {"applinking":{"apps":[{"appIdentifier":"..."},{"appIdentifier":"..."}]}}
   #
-  # 设置是**文本框**，每行一个 APP ID，写几行就是几个应用：
+  # 设置是 Discourse 的 list 类型（后台一条一个 APP ID），读回来就是竖线拼接的字符串：
   #
-  #   6917618784030791853
-  #   6917620407276329361
+  #   "6917618784030791853|6917620407276329361"
   #
-  # 解析时直接取出所有连续数字，所以换行、逗号、空格、旧的 | 分隔、JSON 数组文本
-  # 都能读出来；重复的自动去重，顺序按出现顺序。
+  # 只认纯数字的条目，重复的自动去重，顺序保持配置顺序。
   module AppLinking
+    # appIdentifier 是 AGC 的数字应用 ID。
+    APP_ID_PATTERN = /\A\d+\z/
+    # Discourse list 设置的列表项分隔符。
+    SEPARATOR = "|"
+
     module_function
 
     # 站点设置 → 去重后的 appIdentifier 数组
     def app_ids(raw)
-      raw.to_s.scan(/\d+/).uniq
+      raw.to_s.split(SEPARATOR).map(&:strip).select { |entry| entry.match?(APP_ID_PATTERN) }.uniq
     end
 
     # AGC 要求的 JSON 结构；多个应用就是 apps[] 里的多个元素。

@@ -194,7 +194,8 @@ https://{域名}/.well-known/applinking.json
 GET /.well-known/applinking.json
 ```
 
-站点设置 `huawei_login_applinking` 是一个文本框，**每行一个 APP ID**，写几行就是几个应用：
+站点设置 `huawei_login_applinking` 是一个列表：**点「添加条目」，一条填一个 APP ID**，
+加几条就是几个应用（生产 / 测试 / 开发都放进来）：
 
 ```text
 6917618784030791853
@@ -202,8 +203,12 @@ GET /.well-known/applinking.json
 6917620374557424045
 ```
 
-- 解析时只取连续数字，换行 / 逗号 / 空格分隔都能读出来，其它文字会被忽略；
-- 输出顺序与书写顺序一致，重复的值自动去重；
+> 不要用控制台按数组赋值（`SiteSetting.set(..., ["…", "…"])`）：那样存进去的是
+> 一串 `["…", "…"]` 文本，后台列表里只会显示成一条。真要在命令行写，用竖线拼接：
+> `SiteSetting.set(:huawei_login_applinking, "6917618784030791853|6917620407276329361")`。
+
+- 只接受纯数字的 AGC APP ID，不是纯数字的条目会被忽略；
+- 输出顺序与设置顺序一致，重复的值自动去重；
 - 一条都没配 → `404 {"error":"applinking_not_configured"}`；
 - 命中 → `Cache-Control: public, max-age=300`（改完设置最多 5 分钟生效）；
 - 与 `huawei_login_enabled` 无关、也不需要登录：AGC 是匿名抓取，关掉登录也要能取到。
@@ -279,7 +284,7 @@ https://你的论坛域名/auth/huawei/callback
 | `huawei_login_android_client_id` / `..._secret` | 安卓应用凭证（与鸿蒙二选一） |
 | `huawei_login_browser_client` | 两套都填时优先用哪一套 |
 | `huawei_login_scope` | 授权 scope，空格分隔多个，默认 `openid profile` |
-| `huawei_login_applinking` | App Linking 校验文件的 APP ID（文本框，每行一个），见上文 |
+| `huawei_login_applinking` | App Linking 校验文件的 APP ID 列表（每行一个），见上文 |
 | `huawei_login_button_title` | 登录按钮文字，默认「华为登录」 |
 | `huawei_login_first_on_huawei_device` | 在华为设备上把华为登录排到所有第三方登录的首位，默认开启 |
 
