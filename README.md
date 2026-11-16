@@ -188,44 +188,35 @@ https://{域名}/.well-known/applinking.json
 → {"applinking":{"apps":[{"appIdentifier":"<AGC 的 APP ID>"}]}}
 ```
 
-同一个域名可以挂多个应用，就是 `apps[]` 里放多个 `appIdentifier`。论坛上这份文件除了直接放静态目录，
-也可以由本插件按名称分组给出：
+同一个域名可以挂多个应用，就是 `apps[]` 里放多个 `appIdentifier`。插件直接在固定路径上提供它：
 
 ```text
-GET /.well-known/huawei/<名称>/applinking.json
+GET /.well-known/applinking.json
 ```
 
-站点设置 `huawei_login_applinking`，一行一条「名称 = appIdentifier」，名称和 appIdentifier 都可以写多个：
+站点设置 `huawei_login_applinking`，**每行一个 APP ID**，加多行就是多个应用：
 
 ```text
-prod = 6917618784030791853
-test, dev = 6917618784030791854, 6917618784030791855
-6917618784030791856            # 不写名称 → default
+6917618784030791853
+6917620407276329361
+6917620374557424045
 ```
 
-- 一行里多个名称用逗号分隔，共享那一行右侧的 appIdentifier，适合「测试和开发共用同一批应用」；
-- 一行里多个 appIdentifier 用逗号 / 空格分隔，按顺序输出到 `apps[]`；
-- `|` 是 Discourse 列表项的分隔符（后台保存后就是这种形式），不要写在名称或 ID 里；换行写法也支持；
-- 名称大小写不敏感，只允许字母、数字和 `.` `_` `-`，可以直接写域名（如 `www.xuxiaowei.com.cn`）；
-- `#` 开头是注释行；
-- 名称没配 → `404 {"error":"applinking_not_found"}`；命中 → `Cache-Control: public, max-age=300`
-  （改完设置最多 5 分钟生效）；
+- 只接受纯数字的 AGC APP ID，不是纯数字的行会被忽略；
+- 输出顺序与设置顺序一致，重复的值自动去重；
+- 一条都没配 → `404 {"error":"applinking_not_configured"}`；
+- 命中 → `Cache-Control: public, max-age=300`（改完设置最多 5 分钟生效）；
 - 与 `huawei_login_enabled` 无关、也不需要登录：AGC 是匿名抓取，关掉登录也要能取到。
 
 验证：
 
 ```shell
-curl -sS https://你的论坛域名/.well-known/huawei/prod/applinking.json
-# {"applinking":{"apps":[{"appIdentifier":"6917618784030791853"}]}}
+curl -sS https://你的论坛域名/.well-known/applinking.json
+# {"applinking":{"apps":[{"appIdentifier":"6917618784030791853"},{"appIdentifier":"6917620407276329361"}]}}
 ```
 
-> **AGC 只抓根路径**：控制台「关联网址域名」里填的是域名，AGC 固定去
-> `https://{域名}/.well-known/applinking.json` 取文件，所以带 `/huawei/prod` 的地址不能直接填进去。
-> 要用本插件的分组结果，有两种办法：
-> 1. 在 nginx / CDN 里把根路径内部重写到某个名称，例如
->    `location = /.well-known/applinking.json { rewrite ^ /huawei/prod/applinking.json last; }`
->    （按你的 nginx 结构放，位置不对会不生效）；
-> 2. 直接把同一份 JSON 放到 `public/.well-known/applinking.json`，不经过插件。
+> 如果站点上还放着静态文件 `public/.well-known/applinking.json`，Discourse 的 nginx 会先命中它，
+> 这个路由就不生效了——两种方式留一种即可。
 
 ## 安装
 
@@ -288,7 +279,7 @@ https://你的论坛域名/auth/huawei/callback
 | `huawei_login_android_client_id` / `..._secret` | 安卓应用凭证（与鸿蒙二选一） |
 | `huawei_login_browser_client` | 两套都填时优先用哪一套 |
 | `huawei_login_scope` | 授权 scope，空格分隔多个，默认 `openid profile` |
-| `huawei_login_applinking` | App Linking 校验文件的「名称 = appIdentifier」映射，见上文，支持多个名称 / 多个应用 |
+| `huawei_login_applinking` | App Linking 校验文件的 APP ID 列表（每行一个），见上文 |
 | `huawei_login_button_title` | 登录按钮文字，默认「华为登录」 |
 | `huawei_login_first_on_huawei_device` | 在华为设备上把华为登录排到所有第三方登录的首位，默认开启 |
 

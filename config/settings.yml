@@ -57,9 +57,9 @@ huawei:
     allow_any: true
     area: "login"
 
-  # 鸿蒙 App Linking 的域名校验文件：/.well-known/huawei/<名称>/applinking.json
-  # 一行一条「名称 = appIdentifier」；名称、appIdentifier 各自可以用逗号分隔多个，
-  # 不写名称的行归到 default；详见 README「鸿蒙应用链接（App Linking）校验文件」。
+  # 鸿蒙 App Linking 的域名校验文件：/.well-known/applinking.json
+  # 每行一个 AGC 的 APP ID（appIdentifier），加多行就是多个应用（生产 / 测试 / 开发）；
+  # 详见 README「鸿蒙应用链接（App Linking）校验文件」。
   huawei_login_applinking:
     default: ""
     type: list

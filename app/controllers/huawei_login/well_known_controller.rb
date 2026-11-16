@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 module HuaweiLogin
-  # HarmonyOS App Linking 的域名校验文件（按名称分组）。
+  # HarmonyOS App Linking 的域名校验文件（固定路径，AGC 只会抓这个地址）。
   #
-  #   GET /.well-known/huawei/<名称>/applinking.json
+  #   GET /.well-known/applinking.json
   #   → {"applinking":{"apps":[{"appIdentifier":"..."}]}}
   #
-  # 名称与 appIdentifier 的对应关系见站点设置 huawei_login_applinking
+  # 应用列表来自站点设置 huawei_login_applinking
   #（解析规则在 lib/huawei_login/app_linking.rb）。
   #
   # 这里**不**检查 huawei_login_enabled：AGC 在应用上架前就会来抓文件，登录开关关着也要能取到；
@@ -18,12 +18,12 @@ module HuaweiLogin
     skip_before_action :verify_authenticity_token, raise: false
 
     def applinking
-      app_ids = HuaweiLogin::AppLinking.lookup(SiteSetting.huawei_login_applinking, params[:name])
+      app_ids = HuaweiLogin::AppLinking.app_ids(SiteSetting.huawei_login_applinking)
 
       if app_ids.empty?
-        # 不缓存 404：名称配错还是还没配，改完设置立刻能取到。
+        # 不缓存 404：配好之后立刻能取到。
         response.headers["Cache-Control"] = "no-store"
-        return render json: { error: "applinking_not_found" }, status: 404
+        return render json: { error: "applinking_not_configured" }, status: 404
       end
 
       # 允许 nginx / CDN 缓存，AGC 重复抓取时不打 Rails；改设置最多 5 分钟生效。

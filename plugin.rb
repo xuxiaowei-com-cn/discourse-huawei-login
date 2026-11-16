@@ -2,7 +2,7 @@
 
 # name: discourse-huawei-login
 # about: 允许用户使用华为账号（HUAWEI ID）OAuth 2.0 登录到您的 Discourse 论坛。
-# version: 0.6.0
+# version: 0.7.0
 # authors: 徐晓伟<xuxiaowei@xuxiaowei.com.cn>
 # url: https://cnb.cool/xuxiaowei.com.cn/discourse-huawei-login
 
@@ -30,14 +30,9 @@ after_initialize do
   require_relative "app/controllers/huawei_login/well_known_controller"
 
   Discourse::Application.routes.append do
-    # 鸿蒙 App Linking 的域名校验文件，按名称分组（见设置 huawei_login_applinking）。
-    # 名称允许带点（直接写域名也行），所以 constraint 不能用默认的 [^/.?]+，并关掉 format 解析。
-    get "/.well-known/huawei/:name/applinking.json",
-        to: "huawei_login/well_known#applinking",
-        constraints: {
-          name: %r{[^/]+},
-        },
-        format: false
+    # 鸿蒙 App Linking 的域名校验文件。AGC 固定抓 https://{域名}/.well-known/applinking.json，
+    # 所以只有这一个固定路径；内容来自设置 huawei_login_applinking。
+    get "/.well-known/applinking.json", to: "huawei_login/well_known#applinking", format: false
 
     get "/huawei-login/status" => "huawei_login/native#status"
     post "/huawei-login/challenge" => "huawei_login/native#challenge"
