@@ -2,10 +2,11 @@
 
 # name: discourse-huawei-login
 # about: 允许用户使用华为账号（HUAWEI ID）OAuth 2.0 登录到您的 Discourse 论坛。
-# version: 0.5.2
+# version: 0.6.0
 # authors: 徐晓伟<xuxiaowei@xuxiaowei.com.cn>
 # url: https://cnb.cool/xuxiaowei.com.cn/discourse-huawei-login
 
+require_relative "lib/huawei_login/app_linking"
 require_relative "lib/huawei_login/authenticator"
 require_relative "lib/huawei_login/id_token"
 require_relative "lib/huawei_login/user_api_key_issuer"
@@ -26,8 +27,18 @@ after_initialize do
   # 否则路由能匹配，但会报 uninitialized constant HuaweiLogin::NativeController（404）。
   # 路径相对于本 plugin.rb（仓库根目录），不是 ../app。
   require_relative "app/controllers/huawei_login/native_controller"
+  require_relative "app/controllers/huawei_login/well_known_controller"
 
   Discourse::Application.routes.append do
+    # 鸿蒙 App Linking 的域名校验文件，按名称分组（见设置 huawei_login_applinking）。
+    # 名称允许带点（直接写域名也行），所以 constraint 不能用默认的 [^/.?]+，并关掉 format 解析。
+    get "/.well-known/huawei/:name/applinking.json",
+        to: "huawei_login/well_known#applinking",
+        constraints: {
+          name: %r{[^/]+},
+        },
+        format: false
+
     get "/huawei-login/status" => "huawei_login/native#status"
     post "/huawei-login/challenge" => "huawei_login/native#challenge"
     post "/huawei-login/user-api-key" => "huawei_login/native#create"

@@ -57,6 +57,15 @@ huawei:
     allow_any: true
     area: "login"
 
+  # 鸿蒙 App Linking 的域名校验文件：/.well-known/huawei/<名称>/applinking.json
+  # 一行一条「名称 = appIdentifier」；名称、appIdentifier 各自可以用逗号分隔多个，
+  # 不写名称的行归到 default；详见 README「鸿蒙应用链接（App Linking）校验文件」。
+  huawei_login_applinking:
+    default: ""
+    type: list
+    list_type: simple
+    area: "login"
+
   # 最小权限：openid 登录，profile 昵称头像；需要邮箱时加 email
   huawei_login_scope:
     default: "openid profile"
