@@ -23,7 +23,7 @@ module HuaweiLogin
     def status
       render json: {
         plugin: "discourse-huawei-login",
-        version: "0.7.0",
+        version: "0.8.0",
         enabled: SiteSetting.huawei_login_enabled? &&
           (HuaweiLogin::Credentials.any? || native_enabled?),
         native: native_enabled?,

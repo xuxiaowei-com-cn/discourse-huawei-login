@@ -58,12 +58,12 @@ huawei:
     area: "login"
 
   # 鸿蒙 App Linking 的域名校验文件：/.well-known/applinking.json
-  # 每行一个 AGC 的 APP ID（appIdentifier），加多行就是多个应用（生产 / 测试 / 开发）；
+  # 文本框，每行一个 AGC 的 APP ID（appIdentifier），写几行就是几个应用（生产 / 测试 / 开发）；
   # 详见 README「鸿蒙应用链接（App Linking）校验文件」。
   huawei_login_applinking:
     default: ""
-    type: list
-    list_type: simple
+    type: string
+    textarea: true
     area: "login"
 
   # 最小权限：openid 登录，profile 昵称头像；需要邮箱时加 email
