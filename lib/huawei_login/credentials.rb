@@ -37,6 +37,16 @@ module HuaweiLogin
       !current.nil?
     end
 
+    # 所有完整（Client ID 与 Secret 都填了）的凭证，按 huawei_login_browser_client
+    # 的优先级排序。App 原生用授权码换手机号时要逐套尝试：授权码只对签发它的
+    # 那套应用有效，不能只试 current。
+    def self.complete
+      ordered_platforms.filter_map do |platform|
+        credentials = for_platform(platform)
+        credentials if credentials.complete?
+      end
+    end
+
     # 先看站点设置选中的平台，再看另一套。
     def self.ordered_platforms
       preferred = SiteSetting.huawei_login_browser_client.to_s

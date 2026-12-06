@@ -7,7 +7,8 @@
 - 身份标识：**只用 `UnionID`**（不用 `OpenID`）
 - 浏览器登录凭证：鸿蒙一套、安卓一套，**填任意一套即可**
 - 用户资料：昵称、头像（需要 `profile`），邮箱（需要 `email`）
-- 应用内一键登录：**前提是用户已经在论坛绑定过华为账号**，见下文
+- 手机号：开启后从华为读取手机号；未注册时可用手机号自动建号（0.9.0+）
+- 应用内一键登录：默认只对已绑定的用户签发；开启手机号自动注册后，未注册用户也会直接建号
 
 ## 身份标识：UnionID，不是 OpenID
 
@@ -42,7 +43,7 @@
 
 > 两套都填时，到底用鸿蒙还是安卓的凭证，**不影响登录的是谁**：UnionID 相同的用户在两边是同一个人。
 
-## 应用内一键登录：必须先绑定
+## 应用内一键登录：默认必须先绑定
 
 插件同时提供**论坛网页登录**与 **App 内原生登录**（0.5.0+，鸿蒙 / 安卓 Account Kit）。网页登录流程是：
 
@@ -50,7 +51,7 @@
 2. 在论坛页面选择「华为登录」，完成论坛登录；
 3. 再授权应用的用户 API 密钥。
 
-App 内原生一键登录只对**已经在论坛绑定过华为账号**的用户生效：
+默认（未开启手机号自动注册）时，App 内原生一键登录只对**已经在论坛绑定过华为账号**的用户生效：
 
 - 已绑定：按华为 `UnionID` 找到论坛用户，签发用户 API Key；
 - 未绑定：原生接口返回 `not_linked`，App 引导用户先走上面的浏览器登录 / 绑定流程。
@@ -76,39 +77,47 @@ sequenceDiagram
   participant P as discourse-huawei-login
   participant H as 华为 Account Kit
 
-  Note over U,D: 前提：先在论坛绑定华为
+  Note over U,D: 方式一：先在论坛绑定华为（开启手机号自动注册时不是必须）
   U->>D: 登录论坛后访问 /auth/huawei
-  D->>H: 浏览器 OAuth 授权
-  H-->>D: UnionID / 用户信息
+  D->>H: 浏览器 OAuth 授权（带 phone scope 时返回手机号）
+  H-->>D: UnionID / 用户信息 / 手机号
   D->>D: 写入 user_associated_accounts<br/>(provider_uid = UnionID)
 
-  Note over U,App: 绑定完成后才能一键登录
+  Note over U,App: 绑定完成，或开启手机号自动注册
   U->>App: 点击「华为登录」
   App->>P: GET /huawei-login/status
-  P-->>App: native=true
+  P-->>App: native=true / phone=true
   App->>P: POST /huawei-login/challenge
   P-->>App: nonce
   App->>H: 拉起系统华为账号授权
-  H-->>App: ID Token
+  H-->>App: ID Token（和 / 或手机号 Authorization Code）
 
-  App->>P: POST /huawei-login/user-api-key<br/>(ID Token + nonce + RSA 公钥)
-  P->>H: 拉取 JWKS 并本地验签
-  P->>P: 校验 iss / aud / exp / iat / nonce
+  App->>P: POST /huawei-login/user-api-key<br/>(ID Token / phone_code + nonce + RSA 公钥)
+  alt 传 phone_code（获取手机号）
+    P->>H: 用 Client ID + Secret 换 Access Token
+    P->>H: 拉取 UnionID 与手机号
+  else 只传 ID Token
+    P->>H: 拉取 JWKS 并本地验签
+    P->>P: 校验 iss / aud / exp / iat / nonce
+  end
   P->>D: 按 UnionID 查已绑定论坛用户
 
-  alt 已绑定
+  alt 已绑定，或手机号自动注册已开启
+    opt 未注册
+      P->>D: 用手机号建号
+    end
     P->>D: 创建 UserApiKey
     P-->>App: RSA 加密的 {key, nonce, push, api}
     App->>App: 私钥解密并保存账号
-  else 未绑定
+  else 未绑定且无法自动注册
     P-->>App: huawei_login.not_linked
     App->>U: 提示先走论坛绑定流程
   end
 ```
 
-### 前提：论坛用户必须先绑定华为
+### 前提：论坛用户必须先绑定华为（除非开启手机号自动注册）
 
-原生一键登录**不自动注册、不自动按邮箱关联**。它只查：
+默认情况下原生一键登录**不自动注册、不自动按邮箱关联**。它只查：
 
 ```ruby
 UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: union_id)
@@ -116,6 +125,10 @@ UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: union_id)
 
 查不到就返回 `huawei_login.not_linked`。绑定关系由网页华为登录（新账号）写入，或由已登录用户
 走 Discourse 标准的「关联账号」流程写入；插件已实现 `can_connect_existing_user? => true`。
+
+开启 `huawei_login_phone_enabled` + `huawei_login_phone_auto_register` 后，App 传
+`phone_code`（Account Kit 获取手机号返回的授权码）时，查不到账号会直接用手机号建号，
+详见下文「获取手机号与自动注册」。
 
 ### 插件设置
 
@@ -144,7 +157,9 @@ POST /huawei-login/challenge
 
 POST /huawei-login/user-api-key
   form:
+    # 两种身份二选一；也可以同时传（插件会校验 UnionID 是否一致）
     id_token=<Account Kit 返回的 ID Token>
+    phone_code=<Account Kit 获取手机号返回的 Authorization Code>
     nonce=<challenge 的 nonce>
     public_key=<App 生成的 RSA 公钥 PEM>
     padding=oaep
@@ -162,12 +177,17 @@ POST /huawei-login/user-api-key
 | `huawei_login.disabled` | 原生登录未开启 |
 | `huawei_login.nonce_mismatch` | nonce 缺失 / 已消费 / 格式不对 |
 | `huawei_login.invalid_token` | ID Token 验签、`aud`、`iss`、`exp`、`nonce` 任一项失败，或 Token 已重放 |
-| `huawei_login.not_linked` | 该 UnionID 没有绑定论坛用户 |
+| `huawei_login.phone_code_invalid` | 手机号授权码无效 / 已使用 / UnionID 与 ID Token 不一致 |
+| `huawei_login.not_linked` | 该 UnionID 没有绑定论坛用户（且未开启手机号自动注册） |
 | `huawei_login.second_factor_required` | 论坛账号启用了 2FA，原生一键不绕过 |
 | `huawei_login.pending_approval` / `suspended` | 账号待审核 / 已停用 |
 | `huawei_login.scopes_not_allowed` | 请求的 scope 不在站点白名单 |
 
-`GET /huawei-login/status` 返回插件版本、`enabled`、`native`；App 只应在 `native=true` 时显示入口。
+`GET /huawei-login/status` 返回插件版本、`enabled`、`native`、`phone`、`bound_only`：
+
+- `native=true` 时才显示原生登录入口；
+- `phone=true` 表示服务端已能处理 `phone_code`（已开启获取手机号且配了 Client Secret）；
+- `bound_only=false` 表示未注册用户会被自动建号；`true` 时未绑定只会返回 `not_linked`。
 
 ### 安全口径
 
@@ -175,9 +195,110 @@ POST /huawei-login/user-api-key
 - challenge 一次性、5 分钟过期；鸿蒙 ID Token 的 `nonce` 必须与 challenge 相同。
 - 安卓 Account Kit 没有 nonce 参数：允许 `nonce` 缺失 / `default` 的 ID Token，但要求 `iat`
   不超过 2 分钟，并按 Token 哈希做一次性缓存防重放。
-- 验签只用华为公开 JWKS，不需要 client_secret。
-- 只给已绑定用户签发；不自动注册，不按邮箱自动关联。
+- 验签只用华为公开 JWKS，不需要 client_secret；只有手机号授权码换 token 才需要。
+- 默认只给已绑定用户签发；开启手机号自动注册后，才会用华为服务端返回的手机号建号。
 - 2FA 用户直接拒绝，避免绕过。
+
+## 获取手机号与自动注册（0.9.0+）
+
+开启「获取手机号」后，插件会在授权时自动追加 `phone` scope，从华为返回的手机号里读取
+`mobileNumber` / `purePhoneNumber`，归一化成 E.164（如 `+8613800138000`）。
+如果这个华为用户在本论坛还没有账号，直接用手机号建号，不再让用户填注册表单。
+
+### 设置
+
+| 设置 | 说明 |
+|--|--|
+| `huawei_login_phone_enabled` | 获取手机号总开关：授权时追加 `phone` scope，并从 userinfo 读取手机号 |
+| `huawei_login_phone_auto_register` | 未注册时用手机号自动建号（默认开） |
+| `huawei_login_phone_email_domain` | 合成邮箱的域名：`<手机号>@<域名>`，默认 `163.com`（真实域名） |
+| `huawei_login_phone_default_country_code` | 华为返回的号码不带国家码时补全用的国家码，默认 `86` |
+
+> 华为要求应用先在 AGC 申请 **phone（获取您的手机号）** 权限。没有申请时，授权可能报错，
+> 或者 userinfo 里根本不带手机号——后者不会阻断登录，只是回退到普通注册页。
+> 开启后 `huawei_login_scope` 不需要手动加 `phone`，插件会自动追加。
+
+### 手机号格式
+
+华为返回的号码格式不统一，插件统一存 E.164：
+
+| 华为返回 | 归一化后 | 场景 |
+|--|--|--|
+| `13000000000` | `+8613000000000` | 中国大陆账号 + 大陆号码（省略区号） |
+| `0085261234567` | `+85261234567` | 其它地区（00 + 国际区号） |
+| `+86 138-0013-8000` | `+8613800138000` | 带分隔符 |
+| `191******08` | 丢弃 | 一键登录返回的打码号码，不能用于注册 |
+
+优先用 `purePhoneNumber` + `phoneCountryCode`，缺失时才解析 `mobileNumber` / `loginMobileNumber`。
+
+### 邮箱规则
+
+Discourse 账号必须有唯一邮箱。自动建号时按顺序取：
+
+1. 华为 `email` scope 返回的邮箱（格式合法、没有被其他账号占用）；
+2. 手机号合成邮箱：`8613800138000@163.com`。
+
+> 想优先用华为邮箱，需要在 `huawei_login_scope` 里加上 `email`（默认 `openid profile` 不含 email），
+> 并且应用已在 AGC 开通邮箱权限；否则会直接走手机号合成邮箱。
+
+默认域名 `163.com` **是真实邮箱域名**，不是保留占位域名：
+
+- Discourse 会真的尝试向 `<手机号>@163.com` 投递欢迎信、通知等邮件，可能退信，也可能落到
+  别人注册的 163 邮箱；
+- 这类账号因此不适合走「邮件找回密码」；用户应始终用华为登录；
+- 不希望发信时，把 `huawei_login_phone_email_domain` 改成保留域名（如 `phone.invalid`，
+  Discourse 不会投递），或换用自己的域名并配置好收信。
+
+自动建号还会：
+
+- 优先用华为昵称做用户名，没有昵称时用 `hw_<手机号后四位>`（**不会把完整手机号当用户名**）；
+- 把手机号写进 `user.custom_fields["huawei_phone"]` 和关联账号的 `info["phone"]`；
+- 手机号已由华为验证，因此账号创建后直接激活；站点开启「必须审核用户」时仍会进入审核队列。
+
+### 网页 OAuth
+
+1. `/auth/huawei` 的授权 URL 自动带 `phone` scope；
+2. 回调拿到 userinfo 后，`HuaweiLogin::Phone.from_raw` 归一化手机号；
+3. 如果没有关联账号且手机号可用，`HuaweiLogin::PhoneRegistration` 直接建号，
+   回调控制器走登录分支，用户不再看到注册表单；
+4. 自动建号失败（邀请制、关闭注册、邮箱 / 用户名冲突）时静默回退到 Discourse 标准注册页。
+
+### App 原生
+
+App 调 Account Kit「获取手机号」拿到 **Authorization Code** 后，把它作为 `phone_code` 传给
+`/huawei-login/user-api-key`：
+
+```text
+POST /huawei-login/user-api-key
+  form:
+    phone_code=<Account Kit 获取手机号返回的 Authorization Code>
+    nonce=<challenge 的 nonce>
+    public_key=...
+    padding=oaep
+    client_id=...
+    scopes=...
+    application_name=论坛坞
+  → { "payload": "..." }
+```
+
+说明：
+
+- `phone_code` 由插件用配置里的 Client ID / Client Secret 换 Access Token，再调
+  `GOpen.User.getInfo`，响应同时带 **UnionID 和手机号**，一次请求就能确定「是谁」和「手机号」；
+- 授权码只对签发它的应用有效，插件会按 `huawei_login_browser_client` 的顺序**逐套尝试**
+  鸿蒙 / 安卓凭证；
+- 如果同时传 `id_token`，插件会校验它与授权码的 UnionID 是否一致，不一致直接拒绝；
+- 授权码一次性使用，插件按哈希做 5 分钟重放缓存；
+- 原生链路需要至少一套完整的 Client ID + Client Secret；只配 ID Token 的旧 App 仍能登录，
+  但拿不到手机号，也就不会自动建号。
+
+### 安全口径
+
+- 手机号必须由华为服务端换取的 userinfo 给出，不接受 App 直接上报的手机号；
+- 归一化后再入库，避免 `13800138000` 与 `+8613800138000` 生成两个账号；
+- 已存在的账号不会被手机号覆盖或合并：只按 UnionID 找关联，查不到才建号；
+- 同一手机号之前自动建过号但关联丢失时，会复用该账号，不会重复建号；
+- 自动建号受 `allow_new_registrations`、邀请制、全局邀请码、DiscourseConnect 约束。
 
 ## 鸿蒙应用链接（App Linking）校验文件
 
@@ -269,7 +390,8 @@ https://你的论坛域名/auth/huawei/callback
 |---|---|
 | `openid` | 登录必需，返回 `UnionID` / `OpenID` |
 | `profile` | 昵称、头像（`displayName`、`headPictureURL`） |
-| `email` | 邮箱（授权页会向用户申请邮箱） |
+| `email` | 邮箱（授权页会向用户申请邮箱；会自动建号时优先用作账号邮箱） |
+| `phone` | 手机号（`mobileNumber` / `purePhoneNumber`），用于自动注册 |
 
 插件默认 `openid profile`，即最小可用权限。需要邮箱时在站点设置 `huawei_login_scope` 里加 `email`，并确认应用已开通对应权限。
 
@@ -283,7 +405,11 @@ https://你的论坛域名/auth/huawei/callback
 | `huawei_login_harmony_client_id` / `..._secret` | 鸿蒙应用凭证（与安卓二选一） |
 | `huawei_login_android_client_id` / `..._secret` | 安卓应用凭证（与鸿蒙二选一） |
 | `huawei_login_browser_client` | 两套都填时优先用哪一套 |
-| `huawei_login_scope` | 授权 scope，空格分隔多个，默认 `openid profile` |
+| `huawei_login_scope` | 授权 scope，空格分隔多个，默认 `openid profile`；开启获取手机号时自动追加 `phone` |
+| `huawei_login_phone_enabled` | 获取手机号：追加 `phone` scope，并从 userinfo 读取手机号 |
+| `huawei_login_phone_auto_register` | 未注册时用手机号自动建号（默认开） |
+| `huawei_login_phone_email_domain` | 自动建号时合成邮箱的域名，默认 `163.com`（真实域名，会真的尝试投递） |
+| `huawei_login_phone_default_country_code` | 手机号不带国家码时补全用的国家码，默认 `86` |
 | `huawei_login_applinking` | App Linking 校验文件的 APP ID 列表（每行一个），见上文 |
 | `huawei_login_button_title` | 登录按钮文字，默认「华为登录」 |
 | `huawei_login_first_on_huawei_device` | 在华为设备上把华为登录排到所有第三方登录的首位，默认开启 |
@@ -326,9 +452,10 @@ https://你的论坛域名/auth/huawei/callback
 ## 账号、邮箱与绑定
 
 - 华为返回的 `UnionID` 是唯一身份；`OpenID` 只用于排查。
-- 只有申请了 `email` scope 才会返回邮箱；插件不会把华为返回的邮箱当作已验证邮箱（`primary_email_verified?` 返回 `false`），因此不会用它自动关联已有账号。
-- 没有邮箱时，用户首次登录会进入注册页填写并验证邮箱。
-- 应用内一键登录只对已绑定华为的论坛用户开放；未绑定时返回 `not_linked`，引导走浏览器登录 / 绑定。
+- 只有申请了 `email` scope 才会返回邮箱；插件不会把华为返回的邮箱当作已验证邮箱去**关联已有账号**（`primary_email_verified?` 返回 `false`），避免账号被接管。
+- 没有邮箱、也没开启手机号自动注册时，用户首次登录会进入注册页填写并验证邮箱。
+- 开启手机号自动注册后，未注册的华为用户直接用手机号建号（邮箱见上文「邮箱规则」），不再进入注册页。
+- 应用内一键登录默认只对已绑定华为的论坛用户开放；未绑定时返回 `not_linked`，引导走浏览器登录 / 绑定。开启手机号自动注册并传 `phone_code` 时，未注册用户会直接建号。
 - 已登录用户可以在 Discourse 的「偏好设置 → 关联账号」里绑定 / 解绑华为；插件已打开 `can_connect_existing_user?`。
 
 ## 常见问题
@@ -356,6 +483,8 @@ https://你的论坛域名/auth/huawei/callback
 - [接入华为账号获取凭证](https://developer.huawei.com/consumer/cn/doc/HMSCore-Guides/web-get-access-token-0000001050048946)
 - [获取用户级凭证](https://developer.huawei.com/consumer/cn/doc/doccenter-references/api/account-api-obtain-user-token)
 - [获取华为账号用户信息（头像昵称）](https://developer.huawei.com/consumer/cn/doc/doccenter-references/api/account-api-get-user-info-get-nickname-and-avatar)
+- [获取华为账号用户信息（手机号）](https://developer.huawei.com/consumer/cn/doc/doccenter-references/api/account-api-get-user-info-get-phone)
+- [获取手机号（业务流程与 scope 申请）](https://developer.huawei.com/consumer/cn/doc/doccenter-capabilities/account-get-phonenumber)
 
 ## License
 

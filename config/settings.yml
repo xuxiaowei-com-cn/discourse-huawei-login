@@ -66,9 +66,40 @@ huawei:
     list_type: simple
     area: "login"
 
-  # 最小权限：openid 登录，profile 昵称头像；需要邮箱时加 email
+  # 最小权限：openid 登录，profile 昵称头像；需要邮箱时加 email；
+  # 开启「获取手机号」时会自动追加 phone，不需要手动写进这里。
   huawei_login_scope:
     default: "openid profile"
+    type: string
+    area: "login"
+
+  # 获取手机号：授权时追加 phone scope，从 userinfo 读取手机号（mobileNumber）。
+  # 华为要求应用先在 AGC 申请 phone（获取您的手机号）权限，否则授权页可能报错。
+  huawei_login_phone_enabled:
+    default: false
+    type: bool
+    area: "login"
+
+  # 未注册时用手机号自动建号（依赖 huawei_login_phone_enabled）。
+  # 手机号已由华为验证，因此建出的账号邮箱直接视为已验证；站点仍需审核时
+  # 账号会进入审核队列。
+  huawei_login_phone_auto_register:
+    default: true
+    type: bool
+    area: "login"
+
+  # 自动建号时用手机号合成邮箱：<手机号>@<域名>。
+  # 默认 163.com。注意：这是真实邮箱域名，Discourse 会真的尝试投递邮件；
+  # 不希望发信时改成保留域名（如 phone.invalid）。
+  huawei_login_phone_email_domain:
+    default: "163.com"
+    type: string
+    area: "login"
+
+  # 华为返回的手机号不带国家码时（中国大陆号码会直接返回 13000000000），
+  # 按这个国家码补全成 E.164。
+  huawei_login_phone_default_country_code:
+    default: "86"
     type: string
     area: "login"
 
