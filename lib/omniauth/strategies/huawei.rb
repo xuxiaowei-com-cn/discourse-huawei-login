@@ -32,9 +32,8 @@ class OmniAuth::Strategies::Huawei < ::OmniAuth::Strategies::OAuth2
   AUTHORIZE_URL = "https://oauth-login.cloud.huawei.com/oauth2/v3/authorize"
   TOKEN_URL = "https://oauth-login.cloud.huawei.com/oauth2/v3/token"
   USERINFO_URL = "https://account.cloud.huawei.com/rest.php?nsp_svc=GOpen.User.getInfo"
-  # 默认申请邮箱：华为返回的 email 会预填到 Discourse 注册表单（result.email），
-  # 开启手机号自动注册时也会优先用作账号邮箱；phone 按需追加。
-  DEFAULT_SCOPE = "openid profile email"
+  # 最小权限：openid 用于登录，profile 用于昵称和头像
+  DEFAULT_SCOPE = "openid profile"
 
   def client
     ::OAuth2::Client.new(
@@ -190,8 +189,8 @@ class OmniAuth::Strategies::Huawei < ::OmniAuth::Strategies::OAuth2
       end
   end
 
-  # 默认 openid profile email：email 用于预填注册邮箱 / 自动建号；
-  # 开启获取手机号时再自动追加 phone。
+  # 最小权限：默认 openid profile，需要邮箱时再加上 email；
+  # 开启获取手机号时自动追加 phone，否则华为不会在 userinfo 里返回手机号。
   def huawei_scope
     scopes =
       SiteSetting.huawei_login_scope.to_s.split(/\s+/).map(&:strip).reject(&:empty?).uniq
