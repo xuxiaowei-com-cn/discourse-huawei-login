@@ -2,15 +2,11 @@
 
 # name: discourse-huawei-login
 # about: 允许用户使用华为账号（HUAWEI ID）OAuth 2.0 登录到您的 Discourse 论坛。
-# version: 0.9.0
+# version: 0.8.1
 # authors: 徐晓伟<xuxiaowei@xuxiaowei.com.cn>
 # url: https://cnb.cool/xuxiaowei.com.cn/discourse-huawei-login
 
 require_relative "lib/huawei_login/app_linking"
-require_relative "lib/huawei_login/phone"
-require_relative "lib/huawei_login/phone_registration"
-require_relative "lib/huawei_login/credentials"
-require_relative "lib/huawei_login/code_exchange"
 require_relative "lib/huawei_login/authenticator"
 require_relative "lib/huawei_login/id_token"
 require_relative "lib/huawei_login/user_api_key_issuer"

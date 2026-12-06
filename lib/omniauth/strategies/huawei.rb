@@ -5,8 +5,6 @@ require "faraday"
 require "json"
 require "uri"
 
-require_relative "../../huawei_login/phone"
-
 # 华为账号（HUAWEI ID / Account Kit）OAuth 2.0 登录策略，适用于网页应用登录。
 #
 # 流程：
@@ -117,24 +115,12 @@ class OmniAuth::Strategies::Huawei < ::OmniAuth::Strategies::OAuth2
       name: raw["displayName"],
       image: raw["headPictureURL"],
       email: raw["email"],
-      phone: huawei_phone,
-    }.compact
+    }
   end
 
   extra do
     raw = raw_info
-    { "raw_info" => raw, "open_id" => raw["openID"], "phone" => huawei_phone }
-  end
-
-  # 手机号只在授权时申请了 phone scope 才会返回；统一归一化成 E.164。
-  def huawei_phone
-    return @huawei_phone if defined?(@huawei_phone)
-
-    @huawei_phone =
-      HuaweiLogin::Phone.from_raw(
-        raw_info,
-        default_country_code: SiteSetting.huawei_login_phone_default_country_code,
-      )
+    { "raw_info" => raw, "open_id" => raw["openID"] }
   end
 
   def raw_info
@@ -189,15 +175,12 @@ class OmniAuth::Strategies::Huawei < ::OmniAuth::Strategies::OAuth2
       end
   end
 
-  # 最小权限：默认 openid profile，需要邮箱时再加上 email；
-  # 开启获取手机号时自动追加 phone，否则华为不会在 userinfo 里返回手机号。
+  # 最小权限：默认 openid profile，需要邮箱时再加上 email
   def huawei_scope
     scopes =
       SiteSetting.huawei_login_scope.to_s.split(/\s+/).map(&:strip).reject(&:empty?).uniq
-    scopes = DEFAULT_SCOPE.split(/\s+/) if scopes.empty?
-    scopes << "phone" if SiteSetting.huawei_login_phone_enabled?
 
-    scopes.uniq.join(" ")
+    scopes.empty? ? DEFAULT_SCOPE : scopes.join(" ")
   end
 
   def parse_json(body)
