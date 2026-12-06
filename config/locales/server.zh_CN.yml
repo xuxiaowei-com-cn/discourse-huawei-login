@@ -16,6 +16,8 @@ zh_CN:
       android: "安卓应用"
     huawei_login_native_enabled: "启用 App 内原生华为登录（鸿蒙 Account Kit；只对已绑定华为的用户签发 API Key）"
     huawei_login_native_client_ids: "允许的 ID Token aud，可添加多个（如开发、测试、生产环境）。鸿蒙填 agconnect-services.json 中 appInfos[].client.app_id；安卓填 Client ID（或 APP ID）"
+    huawei_login_registration_enabled: "允许未绑定华为的用户在 App 内完成注册（需要 discourse-sms 的注册手机号验证；会信任华为返回的邮箱）"
+    huawei_login_allow_pending_users: "允许待管理员审核的用户通过 App 内华为登录（会绕过 must_approve_users 的登录拦截，不建议生产开启）"
     huawei_login_applinking: "鸿蒙 App Linking 域名校验文件（/.well-known/applinking.json）。每行一个 AGC 的 APP ID，加多行就是多个应用（生产 / 测试 / 开发）"
     huawei_login_scope: "授权 scope，空格分隔多个，默认 openid profile（最小权限）"
     huawei_login_button_title: "华为登录按钮显示的文字"

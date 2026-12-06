@@ -106,16 +106,31 @@ sequenceDiagram
   end
 ```
 
-### 前提：论坛用户必须先绑定华为
+### 登录与 App 内注册
 
-原生一键登录**不自动注册、不自动按邮箱关联**。它只查：
+原生登录先查：
 
 ```ruby
 UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: union_id)
 ```
 
-查不到就返回 `huawei_login.not_linked`。绑定关系由网页华为登录（新账号）写入，或由已登录用户
-走 Discourse 标准的「关联账号」流程写入；插件已实现 `can_connect_existing_user? => true`。
+- 已绑定：直接签发 api_key；
+- 未绑定且打开 `huawei_login_registration_enabled`：返回 `not_linked` +
+  `registration_ticket`（10 分钟、一次性）+ `registration_fields`，App 转到注册页；
+- 未绑定且注册关闭 / 华为没有返回邮箱：只返回 `not_linked`，App 引导网页登录 / 绑定。
+
+App 内注册复用 `discourse-sms` 的 App 注册接口：
+
+1. App 先按 `/sms/config.captcha_path` 加载论坛域名验证码页，完成 Captcha；
+2. 调 `/sms/app/registration/send_code` + `verify_code`，拿手机号 `registration_token`；
+3. 调 `POST /huawei-login/register`，带票据、用户名、昵称、手机号、SMS token、
+   `user_fields[<id>]`、`nonce` 和公钥参数；
+4. 插件校验收据 + SMS token + 论坛 UserField，建号、绑手机号、绑华为；
+   `must_approve_users` 时返回 `pending_approval`，否则返回加密 api_key。
+
+> **邮箱风险**：华为侧不保证邮箱已验证；本部署为了在 App 内完成注册，会把 ID Token 返回的
+> `email` 视为已验证邮箱建号。不能接受这个风险时，请关闭 `huawei_login_registration_enabled`，
+> 让未绑定用户继续走网页注册 / 绑定。
 
 ### 插件设置
 
@@ -123,6 +138,8 @@ UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: union_id)
 |--|--|
 | `huawei_login_native_enabled` | 打开原生登录接口；总开关 `huawei_login_enabled` 也必须打开 |
 | `huawei_login_native_client_ids` | 允许的 ID Token `aud`，列表设置，输入后回车添加，可配开发/测试/生产多个。鸿蒙填 `agconnect-services.json` 的 `appInfos[].client.app_id`；安卓填 Client ID（或 APP ID） |
+| `huawei_login_registration_enabled` | 允许未绑定用户在 App 内完成注册（需要 discourse-sms 的 `sms_require_phone_on_app_signup`） |
+| `huawei_login_allow_pending_users` | 允许 active 但未审核的用户登录；会绕过 `must_approve_users` 的登录拦截，仅调试用 |
 
 > **鸿蒙和安卓的 `aud` 不是同一个值**：鸿蒙 ID Token 的 `aud` 是 AGC 的 OAuth Client ID；
 > 安卓 HMS Account Kit 的 `aud` 是 AGC 应用信息里的 **APP ID**（例如测试包 `io.xuxiaowei.android.test`
@@ -153,6 +170,18 @@ POST /huawei-login/user-api-key
     application_name=论坛坞
     push_url=<可选；不传则为空，payload 的 push=false>
   → { "payload": "<Base64(RSA 加密的 {key,nonce,push,api})>" }
+
+POST /huawei-login/register
+  form:
+    registration_ticket=<未绑定时返回的票据>
+    username=<论坛用户名>
+    name=<昵称，可选>
+    sms_phone=<discourse-sms 返回的规范化手机号>
+    sms_registration_token=<discourse-sms 一次性注册 token>
+    user_fields[<id>]=<按 registration_fields 渲染的论坛用户字段>
+    nonce=<与 prepareNative 的 nonce 一致>
+    public_key / padding / scopes / client_id / application_name / push_url
+  → { "payload": "<Base64(RSA 加密的 {key,nonce,push,api})>" }
 ```
 
 错误：
@@ -162,7 +191,13 @@ POST /huawei-login/user-api-key
 | `huawei_login.disabled` | 原生登录未开启 |
 | `huawei_login.nonce_mismatch` | nonce 缺失 / 已消费 / 格式不对 |
 | `huawei_login.invalid_token` | ID Token 验签、`aud`、`iss`、`exp`、`nonce` 任一项失败，或 Token 已重放 |
-| `huawei_login.not_linked` | 该 UnionID 没有绑定论坛用户 |
+| `huawei_login.not_linked` | 该 UnionID 没有绑定论坛用户；注册开启且华为返回邮箱时会带 `registration_ticket` |
+| `huawei_login.registration_disabled` / `registration_expired` | 注册开关未开 / 票据过期 |
+| `huawei_login.email_required` | 华为没有返回邮箱，无法在 App 内建号 |
+| `huawei_login.username_taken` / `username_invalid` | 用户名被占用 / 不合规则 |
+| `huawei_login.phone_taken` / `phone_invalid` / `sms_token_invalid` | 手机号或 SMS token 校验失败 |
+| `huawei_login.user_field_required` / `user_field_invalid` | 论坛必填 UserField 未填 / 不合法 |
+| `huawei_login.invite_only` / `discourse_connect` | 论坛只允许邀请 / DiscourseConnect |
 | `huawei_login.second_factor_required` | 论坛账号启用了 2FA，原生一键不绕过 |
 | `huawei_login.pending_approval` / `suspended` | 账号待审核 / 已停用 |
 | `huawei_login.scopes_not_allowed` | 请求的 scope 不在站点白名单 |
@@ -176,7 +211,10 @@ POST /huawei-login/user-api-key
 - 安卓 Account Kit 没有 nonce 参数：允许 `nonce` 缺失 / `default` 的 ID Token，但要求 `iat`
   不超过 2 分钟，并按 Token 哈希做一次性缓存防重放。
 - 验签只用华为公开 JWKS，不需要 client_secret。
-- 只给已绑定用户签发；不自动注册，不按邮箱自动关联。
+- 默认只给已绑定用户签发；只有显式打开 `huawei_login_registration_enabled` 才走 App 内注册。
+- App 内注册仍要求 SMS 手机号验证、论坛 UserField 和条款校验；不会用「手机号 + 假邮箱」建号。
+- **华为邮箱风险**：华为不保证邮箱已验证，本部署把 ID Token 的 `email` 视为已验证邮箱；
+  这是显式选择的风险口，生产环境请评估后再开启注册。
 - 2FA 用户直接拒绝，避免绕过。
 
 ## 鸿蒙应用链接（App Linking）校验文件
@@ -326,9 +364,10 @@ https://你的论坛域名/auth/huawei/callback
 ## 账号、邮箱与绑定
 
 - 华为返回的 `UnionID` 是唯一身份；`OpenID` 只用于排查。
-- 只有申请了 `email` scope 才会返回邮箱；插件不会把华为返回的邮箱当作已验证邮箱（`primary_email_verified?` 返回 `false`），因此不会用它自动关联已有账号。
-- 没有邮箱时，用户首次登录会进入注册页填写并验证邮箱。
-- 应用内一键登录只对已绑定华为的论坛用户开放；未绑定时返回 `not_linked`，引导走浏览器登录 / 绑定。
+- 只有申请了 `email` scope 才会返回邮箱；网页登录仍不会把华为邮箱当作已验证邮箱（`primary_email_verified?` 返回 `false`）。
+- App 内注册（`huawei_login_registration_enabled`）会信任华为 ID Token 的邮箱并用于建号；风险见上文。
+- 没有邮箱时返回 `email_required`，App 引导走网页注册 / 绑定。
+- 已绑定用户直接登录；未绑定且注册关闭时返回 `not_linked`。
 - 已登录用户可以在 Discourse 的「偏好设置 → 关联账号」里绑定 / 解绑华为；插件已打开 `can_connect_existing_user?`。
 
 ## 常见问题

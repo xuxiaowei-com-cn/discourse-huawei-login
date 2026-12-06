@@ -57,6 +57,19 @@ huawei:
     allow_any: true
     area: "login"
 
+  # 未绑定华为的用户是否允许在 App 内完成注册。
+  # 需要 discourse-sms 开启 sms_require_phone_on_app_signup。
+  huawei_login_registration_enabled:
+    default: false
+    type: bool
+    area: "login"
+
+  # 允许 active 但尚未审核的用户登录；仅调试/特殊站点，生产不建议绕过审核。
+  huawei_login_allow_pending_users:
+    default: false
+    type: bool
+    area: "login"
+
   # 鸿蒙 App Linking 的域名校验文件：/.well-known/applinking.json
   # 列表里一条一个 AGC 的 APP ID（appIdentifier），加多条就是多个应用（生产 / 测试 / 开发）；
   # 详见 README「鸿蒙应用链接（App Linking）校验文件」。
