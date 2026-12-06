@@ -66,10 +66,10 @@ huawei:
     list_type: simple
     area: "login"
 
-  # 最小权限：openid 登录，profile 昵称头像；需要邮箱时加 email；
+  # 默认 openid profile email：profile 昵称头像，email 预填注册邮箱 / 自动建号；
   # 开启「获取手机号」时会自动追加 phone，不需要手动写进这里。
   huawei_login_scope:
-    default: "openid profile"
+    default: "openid profile email"
     type: string
     area: "login"
 

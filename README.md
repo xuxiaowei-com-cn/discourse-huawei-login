@@ -6,7 +6,7 @@
 - 回调地址：`https://你的论坛域名/auth/huawei/callback`
 - 身份标识：**只用 `UnionID`**（不用 `OpenID`）
 - 浏览器登录凭证：鸿蒙一套、安卓一套，**填任意一套即可**
-- 用户资料：昵称、头像（需要 `profile`），邮箱（需要 `email`）
+- 用户资料：昵称、头像、邮箱（默认 scope 已包含 `profile email`；华为返回的邮箱会自动预填注册表单）
 - 手机号：开启后从华为读取手机号；未注册时可用手机号自动建号（0.9.0+）
 - 应用内一键登录：默认只对已绑定的用户签发；开启手机号自动注册后，未注册用户也会直接建号
 
@@ -238,8 +238,8 @@ Discourse 账号必须有唯一邮箱。自动建号时按顺序取：
 1. 华为 `email` scope 返回的邮箱（格式合法、没有被其他账号占用）；
 2. 手机号合成邮箱：`8613800138000@163.com`。
 
-> 想优先用华为邮箱，需要在 `huawei_login_scope` 里加上 `email`（默认 `openid profile` 不含 email），
-> 并且应用已在 AGC 开通邮箱权限；否则会直接走手机号合成邮箱。
+> 默认 `huawei_login_scope` 是 `openid profile email`，华为返回的邮箱会自动预填到注册表单，
+> 开启手机号自动注册时也会优先用它建号。如果应用没有开通邮箱权限，把 `email` 从 scope 里去掉即可。
 
 默认域名 `163.com` **是真实邮箱域名**，不是保留占位域名：
 
@@ -390,10 +390,11 @@ https://你的论坛域名/auth/huawei/callback
 |---|---|
 | `openid` | 登录必需，返回 `UnionID` / `OpenID` |
 | `profile` | 昵称、头像（`displayName`、`headPictureURL`） |
-| `email` | 邮箱（授权页会向用户申请邮箱；会自动建号时优先用作账号邮箱） |
+| `email` | 邮箱（授权页会向用户申请邮箱；自动预填注册表单，手机号自动建号时优先用作账号邮箱） |
 | `phone` | 手机号（`mobileNumber` / `purePhoneNumber`），用于自动注册 |
 
-插件默认 `openid profile`，即最小可用权限。需要邮箱时在站点设置 `huawei_login_scope` 里加 `email`，并确认应用已开通对应权限。
+插件默认 `openid profile email`：`profile` 提供昵称头像，`email` 提供邮箱（预填注册表单、自动建号时优先使用）。
+如果应用没有开通邮箱权限，把 `email` 从 `huawei_login_scope` 里去掉。
 
 ## Discourse 设置
 
@@ -405,7 +406,7 @@ https://你的论坛域名/auth/huawei/callback
 | `huawei_login_harmony_client_id` / `..._secret` | 鸿蒙应用凭证（与安卓二选一） |
 | `huawei_login_android_client_id` / `..._secret` | 安卓应用凭证（与鸿蒙二选一） |
 | `huawei_login_browser_client` | 两套都填时优先用哪一套 |
-| `huawei_login_scope` | 授权 scope，空格分隔多个，默认 `openid profile`；开启获取手机号时自动追加 `phone` |
+| `huawei_login_scope` | 授权 scope，空格分隔多个，默认 `openid profile email`；开启获取手机号时自动追加 `phone` |
 | `huawei_login_phone_enabled` | 获取手机号：追加 `phone` scope，并从 userinfo 读取手机号 |
 | `huawei_login_phone_auto_register` | 未注册时用手机号自动建号（默认开） |
 | `huawei_login_phone_email_domain` | 自动建号时合成邮箱的域名，默认 `163.com`（真实域名，会真的尝试投递） |
@@ -473,7 +474,7 @@ https://你的论坛域名/auth/huawei/callback
 授权时没有 `profile` scope，或应用未开通该权限；检查 `huawei_login_scope`。
 
 **没有邮箱？**
-授权时没有 `email` scope，或应用未开通邮箱权限；或该华为账号本身没有邮箱。
+默认已申请 `email` scope；仍没有邮箱时，可能是应用未开通邮箱权限，或该华为账号本身没有绑定邮箱。
 
 **日志排查**
 搜索 `[huawei-login]`，插件会记录 token/userinfo 请求失败的原因（含 `error`、`sub_error`）。
