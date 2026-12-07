@@ -19,7 +19,7 @@ module HuaweiLogin
     requires_plugin "discourse-huawei-login"
 
     PLUGIN_NAME = "discourse-huawei-login"
-    VERSION = "0.9.0"
+    VERSION = "0.9.1"
     REGISTRATION_TICKET_TTL = 10.minutes
     MIN_USERNAME_LENGTH = 3
     SUGGESTED_USERNAME_LENGTH = 20
@@ -152,9 +152,17 @@ module HuaweiLogin
       return render_error("huawei_login.registration_expired", 422) if data.nil?
 
       subject = data["sub"].to_s
-      email = data["email"].to_s
-      email_verified = data["email_verified"] == true
-      return render_error("huawei_login.email_required", 422) if email.empty? || !email_verified
+      ticket_email = data["email"].to_s.strip.downcase
+      ticket_email_verified = data["email_verified"] == true
+      email = ticket_email.presence || params[:email].to_s.strip.downcase
+      return render_error("huawei_login.email_required", 422) if email.empty?
+      unless EmailAddressValidator.valid_value?(email) && EmailValidator.allowed?(email)
+        return render_error("huawei_login.email_invalid", 422)
+      end
+      # 邮箱已被论坛账号占用：不能建新号，也不能自动关联；让用户网页登录后绑定。
+      return render_error("huawei_login.email_taken", 422) if User.find_by_email(email).present?
+
+      email_verified = ticket_email_verified && ticket_email.present?
 
       association =
         UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: subject)
@@ -192,7 +200,7 @@ module HuaweiLogin
 
         approved = !SiteSetting.must_approve_users? || user.approved?
         user.update!(approved: false, approved_by_id: nil, approved_at: nil) unless approved
-        user.activate
+        user.activate if email_verified
 
         # 把 App 注册页按论坛 UserField 渲染的字段写回用户自定义字段；
         # 必填校验已在 collect_user_fields 里完成。
@@ -216,7 +224,7 @@ module HuaweiLogin
         association ||=
           UserAssociatedAccount.find_or_initialize_by(provider_name: "huawei", provider_uid: subject)
         association.user = user
-        association.info = (association.info || {}).merge("email" => email, "email_verified" => true)
+        association.info = (association.info || {}).merge("email" => email, "email_verified" => email_verified)
         association.last_used = Time.zone.now
         association.save!
       end
@@ -227,6 +235,19 @@ module HuaweiLogin
       end
 
       Discourse.cache.delete(registration_ticket_key(ticket))
+
+      # 用户填写的邮箱还没有验证：创建的是 inactive 用户，发送 Discourse 标准注册确认邮件，
+      # 不签发 api_key。用户点邮件里的链接后账号激活，再回 App 用华为登录。
+      unless email_verified
+        send_activation_email(user)
+        return render json: {
+                 email_confirmation_required: true,
+                 email: email,
+                 username: user.username,
+               },
+               status: 200
+      end
+
       if !approved
         return render json: { error: "huawei_login.pending_approval", username: user.username },
                       status: 403
@@ -309,6 +330,13 @@ module HuaweiLogin
       "huawei_login:registration:#{ticket}"
     end
 
+    def send_activation_email(user)
+      email_token = user.email_tokens.create!(email: user.email, scope: EmailToken.scopes[:signup])
+      EmailToken.enqueue_signup_email(email_token)
+    rescue StandardError => e
+      Rails.logger.warn("[huawei-login] activation email failed: #{e.class}: #{e.message}")
+    end
+
     def registration_email(payload)
       payload["email"].to_s.strip.downcase
     end
@@ -319,21 +347,30 @@ module HuaweiLogin
       registration_email(payload).present?
     end
 
-    # 未绑定：能注册时给一次性票据；只要华为返回了邮箱就视为已验证；
-    # 没返回邮箱时只返回入口状态，App 回退到网页注册 / 绑定。
+    # 未绑定：注册开启时给一次性票据；有华为邮箱直接标记已验证，
+    # 没有邮箱则让 App 收集并走 Discourse 确认邮件。
     def render_not_linked(payload)
       email = registration_email(payload)
       email_verified = registration_email_verified?(payload)
-      can_register = registration_enabled? && email.present? && email_verified
 
-      if can_register
+      # 邮箱已有论坛账号：不自动关联，也不允许再建新号；让用户网页登录后绑定。
+      if email.present? && User.find_by_email(email).present?
+        return render json: {
+                 error: "huawei_login.web_binding_required",
+                 email: email,
+                 registration: false,
+               },
+               status: 409
+      end
+
+      if registration_enabled?
         ticket = SecureRandom.urlsafe_base64(32)
         Discourse.cache.write(
           registration_ticket_key(ticket),
           {
             "sub" => payload["sub"].to_s,
             "email" => email,
-            "email_verified" => true,
+            "email_verified" => email.present?,
           },
           expires_in: REGISTRATION_TICKET_TTL,
         )
@@ -342,8 +379,8 @@ module HuaweiLogin
                  registration: true,
                  registration_ticket: ticket,
                  email: email,
-                 email_verified: true,
-                 email_required: false,
+                 email_verified: email.present?,
+                 email_required: email.empty?,
                  suggested_username: suggested_username(email),
                  registration_fields: registration_fields,
                },
@@ -351,10 +388,10 @@ module HuaweiLogin
       else
         render json: {
                  error: "huawei_login.not_linked",
-                 registration: registration_enabled?,
+                 registration: false,
                  email: email,
-                 email_verified: email_verified,
-                 email_required: registration_enabled? && (email.empty? || !email_verified),
+                 email_verified: email.present?,
+                 email_required: false,
                },
                status: 409
       end

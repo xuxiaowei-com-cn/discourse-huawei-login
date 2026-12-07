@@ -115,18 +115,27 @@ UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: union_id)
 ```
 
 - 已绑定：直接签发 api_key；
-- 未绑定且打开 `huawei_login_registration_enabled`：返回 `not_linked` +
-  `registration_ticket`（10 分钟、一次性）+ `registration_fields`，App 转到注册页；
-- 未绑定且注册关闭 / 华为没有返回邮箱：只返回 `not_linked`，App 引导网页登录 / 绑定。
+- 未绑定且注册关闭：只返回 `not_linked`，App 引导网页登录 / 绑定。
+- 未绑定且注册开启：返回 `not_linked` + `registration_ticket`（10 分钟、一次性）
+  + `registration_fields`，App 转到注册页。分三种情况：
+  1. 华为返回邮箱，且邮箱未被论坛占用：注册页邮箱只读，直接建号并签 api_key；
+  2. 华为返回邮箱，但邮箱已有论坛账号：返回 `web_binding_required`，不发票据，
+     App 引导「网页登录后绑定华为」，避免重复建号；
+  3. 华为没有返回邮箱：票据带 `email_required=true`，注册页让用户填写邮箱；
+     提交后创建 inactive 用户、发送 Discourse 标准注册确认邮件，不立即签 api_key。
 
 App 内注册复用 `discourse-sms` 的 App 注册接口：
 
 1. App 先按 `/sms/config.captcha_path` 加载论坛域名验证码页，完成 Captcha；
 2. 调 `/sms/app/registration/send_code` + `verify_code`，拿手机号 `registration_token`；
-3. 调 `POST /huawei-login/register`，带票据、用户名、昵称、手机号、SMS token、
+3. 华为没有返回邮箱时，App 额外收集用户填写的邮箱；
+4. 调 `POST /huawei-login/register`，带票据、邮箱、用户名、昵称、手机号、SMS token、
    `user_fields[<id>]`、`nonce` 和公钥参数；
-4. 插件校验收据 + SMS token + 论坛 UserField，建号、绑手机号、绑华为；
-   `must_approve_users` 时返回 `pending_approval`，否则返回加密 api_key。
+5. 插件校验票据 + 邮箱 + SMS token + 论坛 UserField，建号、绑手机号、绑华为；
+   - 华为邮箱：直接激活并返回加密 api_key；
+   - 用户填写的邮箱：创建 inactive 用户，发送 Discourse 标准注册确认邮件，
+     返回 `email_confirmation_required`；用户点邮件里的链接后账号激活，再回 App 用华为登录；
+   - `must_approve_users` 时，邮箱验证后登录仍返回 `pending_approval`。
 
 > **邮箱风险**：华为侧不保证邮箱已验证；本部署为了在 App 内完成注册，会把 ID Token 返回的
 > `email` 视为已验证邮箱建号。不能接受这个风险时，请关闭 `huawei_login_registration_enabled`，
@@ -174,6 +183,7 @@ POST /huawei-login/user-api-key
 POST /huawei-login/register
   form:
     registration_ticket=<未绑定时返回的票据>
+    email=<华为没有返回邮箱时，用户填写并待验证的邮箱；有华为邮箱时可不传>
     username=<论坛用户名>
     name=<昵称，可选>
     sms_phone=<discourse-sms 返回的规范化手机号>
@@ -181,7 +191,8 @@ POST /huawei-login/register
     user_fields[<id>]=<按 registration_fields 渲染的论坛用户字段>
     nonce=<与 prepareNative 的 nonce 一致>
     public_key / padding / scopes / client_id / application_name / push_url
-  → { "payload": "<Base64(RSA 加密的 {key,nonce,push,api})>" }
+  → 华为邮箱：{ "payload": "<Base64(RSA 加密的 {key,nonce,push,api})>" }
+  → 用户填写邮箱：{ "email_confirmation_required": true, "email": "...", "username": "..." }
 ```
 
 错误：
@@ -191,9 +202,11 @@ POST /huawei-login/register
 | `huawei_login.disabled` | 原生登录未开启 |
 | `huawei_login.nonce_mismatch` | nonce 缺失 / 已消费 / 格式不对 |
 | `huawei_login.invalid_token` | ID Token 验签、`aud`、`iss`、`exp`、`nonce` 任一项失败，或 Token 已重放 |
-| `huawei_login.not_linked` | 该 UnionID 没有绑定论坛用户；注册开启且华为返回邮箱时会带 `registration_ticket` |
+| `huawei_login.not_linked` | 该 UnionID 没有绑定论坛用户；注册开启时带 `registration_ticket`，没有华为邮箱时带 `email_required=true` |
+| `huawei_login.web_binding_required` | 华为邮箱已有论坛账号；不发票据，需网页登录后绑定 |
+| `huawei_login.email_confirmation_required` | 用户填写的邮箱已建号但未验证；插件已发送确认邮件，尚未签发 api_key |
 | `huawei_login.registration_disabled` / `registration_expired` | 注册开关未开 / 票据过期 |
-| `huawei_login.email_required` | 华为没有返回邮箱，无法在 App 内建号 |
+| `huawei_login.email_required` / `email_invalid` / `email_taken` | 用户填写的邮箱为空 / 格式不合法 / 已被占用 |
 | `huawei_login.username_taken` / `username_invalid` | 用户名被占用 / 不合规则 |
 | `huawei_login.phone_taken` / `phone_invalid` / `sms_token_invalid` | 手机号或 SMS token 校验失败 |
 | `huawei_login.user_field_required` / `user_field_invalid` | 论坛必填 UserField 未填 / 不合法 |
@@ -215,6 +228,8 @@ POST /huawei-login/register
 - App 内注册仍要求 SMS 手机号验证、论坛 UserField 和条款校验；不会用「手机号 + 假邮箱」建号。
 - **华为邮箱风险**：华为不保证邮箱已验证，本部署把 ID Token 的 `email` 视为已验证邮箱；
   这是显式选择的风险口，生产环境请评估后再开启注册。
+- **用户填写邮箱必须先验证**：没有华为邮箱时，插件不信任用户输入的邮箱，而是创建 inactive 用户
+  并发送 Discourse 标准确认邮件；用户点链接后账号才激活。不会出现「随便填一个邮箱就能注册」。
 - 2FA 用户直接拒绝，避免绕过。
 
 ## 鸿蒙应用链接（App Linking）校验文件
@@ -366,7 +381,8 @@ https://你的论坛域名/auth/huawei/callback
 - 华为返回的 `UnionID` 是唯一身份；`OpenID` 只用于排查。
 - 只有申请了 `email` scope 才会返回邮箱；网页登录仍不会把华为邮箱当作已验证邮箱（`primary_email_verified?` 返回 `false`）。
 - App 内注册（`huawei_login_registration_enabled`）会信任华为 ID Token 的邮箱并用于建号；风险见上文。
-- 没有邮箱时返回 `email_required`，App 引导走网页注册 / 绑定。
+- 没有邮箱时，App 注册页让用户填写邮箱；插件创建 inactive 用户并发 Discourse 确认邮件，
+  点击邮件链接后再用华为登录。
 - 已绑定用户直接登录；未绑定且注册关闭时返回 `not_linked`。
 - 已登录用户可以在 Discourse 的「偏好设置 → 关联账号」里绑定 / 解绑华为；插件已打开 `can_connect_existing_user?`。
 
