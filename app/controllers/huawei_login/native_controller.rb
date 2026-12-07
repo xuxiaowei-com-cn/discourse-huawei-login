@@ -19,7 +19,7 @@ module HuaweiLogin
     requires_plugin "discourse-huawei-login"
 
     PLUGIN_NAME = "discourse-huawei-login"
-    VERSION = "0.9.1"
+    VERSION = "0.9.2"
     REGISTRATION_TICKET_TTL = 10.minutes
     MIN_USERNAME_LENGTH = 3
     SUGGESTED_USERNAME_LENGTH = 20
@@ -95,6 +95,12 @@ module HuaweiLogin
 
       user = association.user
       return render_error("huawei_login.suspended", 403) if user.respond_to?(:suspended?) && user.suspended?
+
+      # 先区分「邮箱还没验证」和「邮箱已验证但待审核」：前者是用户填写的邮箱
+      # 还没点 Discourse 确认邮件，后者是账号已激活但 approved=false。
+      if !user.active? && unconfirmed_email?(user)
+        return render_error("huawei_login.email_unverified", 403)
+      end
 
       # 默认遵守 must_approve_users；allow_pending_users 打开后，允许 active 但未审核的用户
       # 通过 App 内华为登录（仅用于调试 / 特殊站点，生产不建议绕过审核）。
@@ -381,7 +387,10 @@ module HuaweiLogin
                  email: email,
                  email_verified: email.present?,
                  email_required: email.empty?,
-                 suggested_username: suggested_username(email),
+                 suggested_username: suggested_username(
+                   email.presence || payload["preferred_username"].to_s.presence ||
+                     payload["nickname"].to_s.presence || payload["sub"].to_s,
+                 ),
                  registration_fields: registration_fields,
                },
                status: 409
@@ -457,10 +466,19 @@ module HuaweiLogin
       { values: values }
     end
 
-    def suggested_username(email)
-      base = email.to_s.split("@").first.to_s.downcase.gsub(/[^a-z0-9_.-]/, "")
+    def suggested_username(base_value)
+      base = base_value.to_s.split("@").first.to_s.downcase.gsub(/[^a-z0-9_.-]/, "")
       base = "huawei_user" if base.length < MIN_USERNAME_LENGTH
       base[0, SUGGESTED_USERNAME_LENGTH]
+    end
+
+    # 用户填写邮箱注册后、还没点确认邮件时，active=false；用 signup scope 的未确认
+    # EmailToken 区分「邮箱未验证」和「管理员停用」。
+    def unconfirmed_email?(user)
+      return false unless user.respond_to?(:email_tokens)
+      user.email_tokens.unconfirmed.where(scope: EmailToken.scopes[:signup]).exists?
+    rescue StandardError
+      false
     end
 
     # 论坛注册开关。返回 nil 表示允许；否则返回 huawei_login.* 错误码。

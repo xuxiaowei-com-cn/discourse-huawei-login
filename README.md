@@ -121,7 +121,8 @@ UserAssociatedAccount.find_by(provider_name: "huawei", provider_uid: union_id)
   1. 华为返回邮箱，且邮箱未被论坛占用：注册页邮箱只读，直接建号并签 api_key；
   2. 华为返回邮箱，但邮箱已有论坛账号：返回 `web_binding_required`，不发票据，
      App 引导「网页登录后绑定华为」，避免重复建号；
-  3. 华为没有返回邮箱：票据带 `email_required=true`，注册页让用户填写邮箱；
+  3. 华为没有返回邮箱：票据带 `email_required=true`，注册页让用户填写邮箱，
+     默认用户名用华为 ID（`preferred_username` / `nickname`，缺失时用 UnionID）；
      提交后创建 inactive 用户、发送 Discourse 标准注册确认邮件，不立即签 api_key。
 
 App 内注册复用 `discourse-sms` 的 App 注册接口：
@@ -204,6 +205,7 @@ POST /huawei-login/register
 | `huawei_login.invalid_token` | ID Token 验签、`aud`、`iss`、`exp`、`nonce` 任一项失败，或 Token 已重放 |
 | `huawei_login.not_linked` | 该 UnionID 没有绑定论坛用户；注册开启时带 `registration_ticket`，没有华为邮箱时带 `email_required=true` |
 | `huawei_login.web_binding_required` | 华为邮箱已有论坛账号；不发票据，需网页登录后绑定 |
+| `huawei_login.email_unverified` | 用户填写的邮箱还没点确认邮件；重新登录直接提示邮箱未验证，不提示待审核 |
 | `huawei_login.email_confirmation_required` | 用户填写的邮箱已建号但未验证；插件已发送确认邮件，尚未签发 api_key |
 | `huawei_login.registration_disabled` / `registration_expired` | 注册开关未开 / 票据过期 |
 | `huawei_login.email_required` / `email_invalid` / `email_taken` | 用户填写的邮箱为空 / 格式不合法 / 已被占用 |
