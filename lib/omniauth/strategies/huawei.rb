@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "omniauth-oauth2"
-require "faraday"
+require "net/http"
 require "json"
 require "uri"
 
@@ -66,20 +66,19 @@ class OmniAuth::Strategies::Huawei < ::OmniAuth::Strategies::OAuth2
     code = request.params["code"].to_s
     raise CallbackError.new(:missing_code, "Missing Huawei authorization code") if code.blank?
 
-    response = http.post("/oauth2/v3/token") do |req|
-      req.headers["Content-Type"] = "application/x-www-form-urlencoded"
-      req.body =
-        URI.encode_www_form(
-          grant_type: "authorization_code",
-          code: code,
-          client_id: options.client_id,
-          client_secret: options.client_secret,
-          redirect_uri: callback_url,
-        )
-    end
+    response =
+      post(
+        TOKEN_URL,
+        grant_type: "authorization_code",
+        code: code,
+        client_id: options.client_id,
+        client_secret: options.client_secret,
+        redirect_uri: callback_url,
+      )
     data = parse_json(response.body)
 
-    unless response.success? && data["access_token"].present? && data["error"].blank?
+    unless response.is_a?(Net::HTTPSuccess) && data["access_token"].present? &&
+             data["error"].blank?
       message =
         data["error_description"].presence ||
           data["error"].presence ||
@@ -96,7 +95,7 @@ class OmniAuth::Strategies::Huawei < ::OmniAuth::Strategies::OAuth2
       refresh_token: data["refresh_token"],
       expires_in: data["expires_in"],
     )
-  rescue Faraday::Error => e
+  rescue FinalDestination::RequestError => e
     log_warn("token request error: #{e.class}: #{e.message}")
     raise CallbackError.new(:huawei_connection_error, e.message)
   end
@@ -126,15 +125,18 @@ class OmniAuth::Strategies::Huawei < ::OmniAuth::Strategies::OAuth2
   def raw_info
     return @raw_info if defined?(@raw_info)
 
-    response = api_http.post("/rest.php?nsp_svc=GOpen.User.getInfo") do |req|
-      req.headers["Content-Type"] = "application/x-www-form-urlencoded"
-      # getNickName=1：不传 / 传 0 时华为返回的是匿名化账号（如 182******74），
-      # 不是昵称；传 1 才会优先返回昵称，没有昵称时再退回匿名账号。
-      req.body = URI.encode_www_form(access_token: access_token.token, getNickName: 1)
-    end
+    response =
+      post(
+        USERINFO_URL,
+        # getNickName=1：不传 / 传 0 时华为返回的是匿名化账号（如 182******74），
+        # 不是昵称；传 1 才会优先返回昵称，没有昵称时再退回匿名账号。
+        access_token: access_token.token,
+        getNickName: 1,
+      )
     data = parse_json(response.body)
 
-    if response.success? && data["error"].blank? && data["unionID"].present?
+    if response.is_a?(Net::HTTPSuccess) && data["error"].blank? &&
+         data["unionID"].present?
       @raw_info = data
     else
       message =
@@ -148,7 +150,7 @@ class OmniAuth::Strategies::Huawei < ::OmniAuth::Strategies::OAuth2
       reason = data["error"].blank? && data["unionID"].blank? ? :huawei_union_id_missing : :huawei_userinfo_error
       raise CallbackError.new(reason, message)
     end
-  rescue Faraday::Error => e
+  rescue FinalDestination::RequestError => e
     log_warn("userinfo request error: #{e.class}: #{e.message}")
     raise CallbackError.new(:huawei_connection_error, e.message)
   end
@@ -159,20 +161,19 @@ class OmniAuth::Strategies::Huawei < ::OmniAuth::Strategies::OAuth2
 
   private
 
-  def http
-    @http ||=
-      Faraday.new("https://oauth-login.cloud.huawei.com") do |conn|
-        conn.options.timeout = 10
-        conn.options.open_timeout = 5
-      end
-  end
-
-  def api_http
-    @api_http ||=
-      Faraday.new("https://account.cloud.huawei.com") do |conn|
-        conn.options.timeout = 10
-        conn.options.open_timeout = 5
-      end
+  def post(url, params)
+    uri = URI(url)
+    request = FinalDestination::HTTP::Post.new(uri)
+    request["Content-Type"] = "application/x-www-form-urlencoded"
+    request.body = URI.encode_www_form(params)
+    FinalDestination::HTTP.start(
+      uri.hostname,
+      uri.port,
+      use_ssl: uri.scheme == "https",
+      open_timeout: 5,
+      read_timeout: 10,
+      write_timeout: 10,
+    ) { |http| http.request(request) }
   end
 
   # 最小权限：默认 openid profile，需要邮箱时再加上 email

@@ -251,12 +251,12 @@ module HuaweiLogin
                  email: email,
                  username: user.username,
                },
-               status: 200
+               status: :ok
       end
 
       if !approved
         return render json: { error: "huawei_login.pending_approval", username: user.username },
-                      status: 403
+                      status: :forbidden
       end
 
       encrypted = HuaweiLogin::UserApiKeyIssuer.new(user: user, params: params).issue
@@ -366,7 +366,7 @@ module HuaweiLogin
                  email: email,
                  registration: false,
                },
-               status: 409
+               status: :conflict
       end
 
       if registration_enabled?
@@ -393,7 +393,7 @@ module HuaweiLogin
                  ),
                  registration_fields: registration_fields,
                },
-               status: 409
+               status: :conflict
       else
         render json: {
                  error: "huawei_login.not_linked",
@@ -402,7 +402,7 @@ module HuaweiLogin
                  email_verified: email.present?,
                  email_required: false,
                },
-               status: 409
+               status: :conflict
       end
     end
 

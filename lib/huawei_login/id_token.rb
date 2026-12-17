@@ -2,7 +2,9 @@
 
 require "base64"
 require "json"
+require "net/http"
 require "openssl"
+require "uri"
 
 module HuaweiLogin
   # 校验华为 Account Kit 返回的 ID Token。
@@ -34,7 +36,7 @@ module HuaweiLogin
       def verify(token, client_ids:, nonce:, allow_missing_nonce: false)
         header, payload, signing_input, signature = decode(token)
         alg = header["alg"].to_s
-        raise Error.new(:unsupported_algorithm) unless ALLOWED_ALGORITHMS.include?(alg)
+        raise Error.new(:unsupported_algorithm) if ALLOWED_ALGORITHMS.exclude?(alg)
 
         key = public_key_for(header["kid"].to_s)
         raise Error.new(:signature) unless verify_signature(key, alg, signing_input, signature)
@@ -100,16 +102,22 @@ module HuaweiLogin
       def jwks(force: false)
         Discourse.cache.delete(JWKS_CACHE_KEY) if force
         Discourse.cache.fetch(JWKS_CACHE_KEY, expires_in: 1.hour) do
-          connection = Faraday.new do |conn|
-            conn.options.timeout = 5
-            conn.options.open_timeout = 3
-          end
-          response = connection.get(JWKS_URL)
-          raise Error.new(:jwks) unless response.success?
+          uri = URI(JWKS_URL)
+          request = FinalDestination::HTTP::Get.new(uri)
+          response =
+            FinalDestination::HTTP.start(
+              uri.hostname,
+              uri.port,
+              use_ssl: uri.scheme == "https",
+              open_timeout: 3,
+              read_timeout: 5,
+              write_timeout: 5,
+            ) { |http| http.request(request) }
+          raise Error.new(:jwks) unless response.is_a?(Net::HTTPSuccess)
 
           JSON.parse(response.body)
         end
-      rescue Faraday::Error, JSON::ParserError
+      rescue FinalDestination::RequestError, JSON::ParserError
         raise Error.new(:jwks)
       end
 
@@ -127,7 +135,7 @@ module HuaweiLogin
       def verify_signature(key, alg, signing_input, signature)
         case alg
         when "RS256"
-          key.verify(OpenSSL::Digest::SHA256.new, signature, signing_input)
+          key.verify(OpenSSL::Digest.new("SHA256"), signature, signing_input)
         when "PS256"
           key.verify_pss("SHA256", signature, signing_input, salt_length: :digest, mgf1_hash: "SHA256")
         else

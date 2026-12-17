@@ -40,7 +40,7 @@ module HuaweiLogin
     # 先看站点设置选中的平台，再看另一套。
     def self.ordered_platforms
       preferred = SiteSetting.huawei_login_browser_client.to_s
-      preferred = "harmony" unless SUPPORTED_PLATFORMS.include?(preferred)
+      preferred = "harmony" if SUPPORTED_PLATFORMS.exclude?(preferred)
       [preferred, (SUPPORTED_PLATFORMS - [preferred]).first]
     end
 
